@@ -12,3 +12,19 @@
 The optional model selects existing facts. These measurements describe local explanation availability on one Linux host. The deterministic detectors still produce the verdict and action before the model responds.
 
 To repeat with an available local Ollama instance, pull `qwen3:4b` and run `npm run --silent evaluate -- --ollama`. Set `AGENT007_OLLAMA_PORT` when using an alternate loopback port. The evaluator publishes aggregate timings and counts.
+
+## Highlight quality on annotated examples
+
+26 November 2026. A loopback run used Ollama 0.40.18, the same Qwen3 4B model ID, CPU inference and a 4,096-token context. The evaluator attempted 13 of the 18 synthetic cases. All 13 replies passed validation. The end-to-end explanation p95 was 12.51 seconds, which includes the first cold attempt.
+
+Nine warning examples had reviewer-annotated reasons. One displayed reason had to match each listed group of acceptable evidence codes. The local detector supplied the required evidence in all nine cases. The evaluator used the same ranking and verified-match rule as the result card.
+
+| Surface | Annotated warnings | Requirement met by default card | Requirement met after model review |
+| --- | ---: | ---: | ---: |
+| Email | 2 | 1 | 1 |
+| SMS | 3 | 3 | 2 |
+| URL | 2 | 2 | 2 |
+| Website | 2 | 1 | 1 |
+| Total | 9 | 7 | 6 |
+
+The review improved zero annotated cases and regressed one SMS case. All 13 replies were structurally valid, so schema validity alone did not establish explanation quality. Keep model reviews opt-in. This small fixture set measures evidence selection on known examples. It cannot establish live pilot usefulness or a change in detection accuracy.
