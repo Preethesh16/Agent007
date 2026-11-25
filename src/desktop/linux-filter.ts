@@ -4,10 +4,14 @@ import { join } from 'node:path';
 import { lstat, readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { clearLinuxRules, linuxRules } from '../core/linux-policy';
-import { verifyPolicy } from '../core/policy';
+import { nativeStatusPath, publishNativeStatus, type NativeState } from './native-status';
+import { activeRules, verifyPolicy } from '../core/policy';
 
 const [mode,file] = process.argv.slice(2);
 const key = process.env.AGENT007_POLICY_KEY ?? '';
+const statusPath = nativeStatusPath();
+const report = (state: NativeState, until?: number) =>
+  publishNativeStatus(statusPath,'linux',state,until).catch(()=>{});
 const live = mode === '--watch' || mode === '--pause';
 const nft = existsSync('/usr/sbin/nft') ? '/usr/sbin/nft' : '/usr/bin/nft';
 const command = (args: string[]) => {
@@ -33,7 +37,7 @@ async function main() {
   if (process.platform !== 'linux' || live && process.getuid?.() !== 0) {
     throw new Error('Live Agent007 filters require a Linux administrator.');
   }
-  if (mode === '--pause') {pause();return;}
+  if (mode === '--pause') {pause();await report('paused');return;}
   if (!file || !['--preview','--watch'].includes(mode)) throw new Error('Usage: linux-filter --preview POLICY | --watch POLICY | --pause');
   const load = async () => {
     const info = await lstat(file);
@@ -52,7 +56,10 @@ async function main() {
       try {
         const {raw,policy} = await load();
         if (policy.version<version || policy.version===version && raw!==lastPolicy) throw new Error('Policy replay rejected.');
-        run(linuxRules(policy,Date.now(),hasTable()));
+        const now=Date.now();
+        run(linuxRules(policy,now,hasTable()));
+        const endpoints=activeRules(policy,'ip',now);
+        await report(endpoints.length?'active':'ready',Math.min(now+45_000,Math.max(...endpoints.map(r=>r.expiresAt))));
         version=policy.version; lastPolicy=raw;
         if(lastNotice!=='active') console.error('Agent007 native protection active.');
         lastNotice='active';
@@ -60,9 +67,10 @@ async function main() {
         try {pause();} catch { /* Endpoint leases expire if removal is not possible. */ }
         if(lastNotice!=='degraded') console.error('Agent007 native protection degraded; current rules will expire.',(error as Error).message);
         lastNotice='degraded';
+        await report('degraded');
       }
       await delay(15_000,undefined,{signal:signal.signal}).catch(()=>{});
     }
-  } finally {pause();}
+  } finally {pause();await report('paused');}
 }
 void main().catch(error=>{console.error(error.message);process.exitCode=1;});

@@ -102,3 +102,7 @@ For the last command, configure `AGENT007_MAC_SIGN_IDENTITY`, `AGENT007_MAC_TEAM
 The team member who owns the signing key uses `npm run --silent sign:policy -- POLICY_JSON PRIVATE_KEY_PEM NEW_OUTPUT_JSON`. The new output is the signed policy. Standard output contains the public key for `AGENT007_POLICY_KEY`. Keep the private key in the operator's control and provide the tester with the public key and signed policy.
 
 The input fields are `version`, `expiresAt`, and `rules`. Use a positive integer version that increases with each policy change and use Unix milliseconds for snapshot and rule expiry. A rule has `kind` (`ip` or `url`), `target` (an individual IPv4/IPv6 address or a canonical HTTP(S) URL), `expiresAt`, and `source` describing provenance. For the Mac blocking check, use an IP rule for a reachable test endpoint dedicated to the team. A short expiry allows you to verify both blocking and expiry without changing production traffic.
+
+### Show OS protection status on the desktop
+
+On Linux or Windows, set `AGENT007_NATIVE_STATUS_FILE` to the same absolute file path for the privileged supervisor and the desktop app. Use a directory the administrator controls. The desktop only needs read access. The tray and Protection settings show whether the supervisor recently applied endpoint rules, is ready with no rules, reported a problem, or paused. An expired report appears as unavailable. On macOS, check filter status through the signed Network Manager and System Settings.

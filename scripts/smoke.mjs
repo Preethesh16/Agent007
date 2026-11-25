@@ -132,8 +132,20 @@ try {
     const executablePath=process.env.AGENT007_PACKAGED_EXECUTABLE;
     const args=[...(executablePath?[]:[resolve('.')]),'--user-data-dir='+join(temporary,'electron'),'--disable-gpu'];
     if(process.platform==='linux') args.push('--ozone-platform=x11');
-    electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key}});
+    const nativeStatus=join(temporary,'os-status.json');
+    const reportedAt=Date.now();
+    await writeFile(nativeStatus,JSON.stringify({schema:1,platform:process.platform,state:'active',
+      reportedAt,validUntil:reportedAt+25_000}));
+    electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key,
+      AGENT007_NATIVE_STATUS_FILE:nativeStatus}});
     const win=await electron.firstWindow();
+    if(process.platform!=='darwin') {
+      await win.getByText('OS filter recently reported active endpoint rules.').waitFor();
+      const old=Date.now()-26_000;
+      await writeFile(nativeStatus,JSON.stringify({schema:1,platform:process.platform,state:'active',
+        reportedAt:old,validUntil:old+25_000}));
+      await win.getByText('No current OS filter status.').waitFor();
+    }
     await win.locator('#kind').selectOption('sms');
     await win.locator('#text').fill('Urgent! Demo Bank, verify your account immediately at https://lookalike.example/');
     await win.locator('#scan').click();

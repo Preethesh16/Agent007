@@ -6,6 +6,8 @@ import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../
 import { localWebRisk } from '../core/reputation';
 import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
 import { assess, isScanRequest, MAX_TEXT, parseTarget, type Assessment } from '../core/scan';
+import { nativeStatusLabels } from './native-status-labels';
+import { nativeStatusPath, readNativeStatus } from './native-status';
 import { connectNativeHost } from './native-messaging';
 
 let window: BrowserWindow | undefined;
@@ -14,6 +16,8 @@ let policy: Policy | undefined;
 let policyVersion = 0;
 let openGeneration = 0;
 let openTicket: {url: string; code: string; expiresAt: number} | undefined;
+const statusPath=nativeStatusPath();
+const osProtection=()=>readNativeStatus(statusPath,process.platform);
 const trustedKey = process.env.AGENT007_POLICY_KEY ?? '';
 const endpoint = cloudEndpoint(process.env.AGENT007_CLOUD_ENDPOINT);
 const reputation = localWebRisk(process.env.AGENT007_WEB_RISK_PORT);
@@ -92,6 +96,7 @@ ipcMain.handle('cloud-explain',async (event, code: unknown) => {
   const model=await explainInCloud(endpoint,ticket.result).catch(()=>undefined);
   return { ...ticket.result, model:model??ticket.result.model };
 });
+ipcMain.handle('os-protection-status',event=>{sender(event);return osProtection();});
 ipcMain.handle('policy-status',event=>{sender(event);return Boolean(policy && policy.expiresAt>Date.now());});
 ipcMain.handle('load-policy', async event => {
   sender(event);
@@ -149,7 +154,14 @@ if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-ex
       globalShortcut.register('CommandOrControl+Shift+7', show);
       try {
         tray = new Tray(nativeImage.createFromPath(join(__dirname,'icon.png')));
-        tray.setToolTip('Agent007');
+        const refreshTooltip=async()=>{
+          const state=await osProtection();
+          tray?.setToolTip(state==='unconfigured'?'Agent007':'Agent007 · '+nativeStatusLabels[state]);
+        };
+        void refreshTooltip();
+        const timer=setInterval(()=>void refreshTooltip(),5000);
+        timer.unref();
+        app.once('will-quit',()=>clearInterval(timer));
         tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Agent007', click:show},{label:'Quit', click:() => app.quit()}]));
         tray.on('click', show);
       } catch { /* A desktop session may not provide a tray. */ }
