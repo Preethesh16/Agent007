@@ -12,6 +12,7 @@ const api = (window as unknown as {agent007:{
   osProtectionStatus:()=>Promise<DesktopNativeState>;
   policyStatus:()=>Promise<boolean>;
   loadPolicy:()=>Promise<string|null>; checkOpen:(url:string)=>Promise<{assessment:Assessment;code?:string}>;
+  invalidateOpen:()=>Promise<void>;
   open:(ticket:string)=>Promise<void>;
   feedback:(report:Feedback)=>Promise<void>; feedbackCounts:()=>Promise<unknown>;
 }}).agent007;
@@ -20,7 +21,17 @@ for (const id of ['paste','original','check-open','model-opt']) byId(id).hidden=
 const useModel = () => byId<HTMLInputElement>('model').checked;
 const cloudPanel=byId('cloud-explanation');
 let scanGeneration=0;
+let openGeneration=0;
+function clearOpen(){
+  document.getElementById('confirm-open')?.remove();
+  return ++openGeneration;
+}
+function editedInput(){
+  clearOpen();
+  void api.invalidateOpen().catch(()=>{});
+}
 function beginScan(){
+  clearOpen();
   hideScanFeedback();
   cloudPanel.hidden=true;
   cloudPanel.replaceChildren();
@@ -100,16 +111,22 @@ byId('scan-form').addEventListener('submit',event=>{
   });
 });
 byId('paste').addEventListener('click',()=>void task(byId('paste'),async()=>{
-  byId<HTMLTextAreaElement>('text').value=await api.paste();
+  editedInput();
+  const pasted=await api.paste();
+  byId<HTMLTextAreaElement>('text').value=pasted;
+  editedInput();
 }));
+byId('text').addEventListener('input',editedInput);
+byId('kind').addEventListener('change',editedInput);
 byId('original').addEventListener('click',()=>void task(byId('original'),async()=>{
   const generation=beginScan();
   const result=await api.email(useModel());if(result) showScan(result,generation,'email');
 }));
 byId('check-open').addEventListener('click',()=>void task(byId('check-open'),async()=>{
   const generation=beginScan();
+  const currentOpen=openGeneration;
   const result=await api.checkOpen(content());
-  if(generation!==scanGeneration) return;
+  if(generation!==scanGeneration||currentOpen!==openGeneration) return;
   render(result.assessment,result.code ? ()=>api.open(result.code!) : undefined);
   showScanFeedback('url',result.assessment,api.feedback);
 }));

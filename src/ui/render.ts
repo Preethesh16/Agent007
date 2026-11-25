@@ -34,6 +34,7 @@ export function render(result: Assessment, open?: () => Promise<void>) {
   for (const [check,value] of Object.entries(result.coverage)) add('li',`${labels[check] ?? check}: ${value}`,list);
   if (open) {
     const button = add('button','Confirm and open') as HTMLButtonElement;
+    button.id='confirm-open';
     button.type='button';
     button.addEventListener('click',()=>{button.disabled=true; void open().catch(error=>status(String(error.message ?? error)));});
   }

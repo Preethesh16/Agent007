@@ -31,6 +31,10 @@ let policyQueue=Promise.resolve();
 let feedbackQueue=Promise.resolve();
 let openGeneration = 0;
 let openTicket: {url: string; code: string; expiresAt: number} | undefined;
+function invalidateOpen(){
+  openTicket=undefined;
+  return ++openGeneration;
+}
 const statusPath=nativeStatusPath();
 const osProtection=()=>readNativeStatus(statusPath,process.platform);
 const trustedKey = process.env.AGENT007_POLICY_KEY ?? '';
@@ -114,6 +118,7 @@ function show() {
     });
     window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
     window.webContents.on('will-navigate', event => event.preventDefault());
+    window.once('closed',invalidateOpen);
     window.once('ready-to-show', () => window?.show());
     void window.loadFile(join(__dirname,'index.html'));
   } else { window.show(); window.focus(); }
@@ -215,12 +220,14 @@ ipcMain.handle('companion-window-frame',async(event,pixels:unknown)=>{
 ipcMain.handle('companion-window-stop',event=>{companionSender(event);stopWindowCapture();});
 ipcMain.handle('scan', (event, request: unknown, model: unknown) => {
   sender(event);
+  invalidateOpen();
   const generation=beginExplanationScan();
   return allowedScan(request).then(assessment=>offerExplanation(assessment,model===true,generation));
 });
 ipcMain.handle('paste', async event => { sender(event); return (await clipboard.readText()).slice(0,MAX_TEXT); });
 ipcMain.handle('email', async (event, useModel: unknown) => {
   sender(event);
+  invalidateOpen();
   const generation=beginExplanationScan();
   const result = await dialog.showOpenDialog(window!, {
     properties:['openFile'], filters:[{name:'Original email', extensions:['eml']}],
@@ -292,11 +299,11 @@ ipcMain.handle('load-policy', async event => {
   policyQueue=install.then(()=>{},()=>{});
   return install;
 });
+ipcMain.handle('invalidate-open',event=>{sender(event);invalidateOpen();});
 ipcMain.handle('check-open', async (event, value: unknown) => {
   sender(event);
   beginExplanationScan();
-  openTicket = undefined;
-  const generation = ++openGeneration;
+  const generation = invalidateOpen();
   const url = typeof value === 'string' ? parseTarget(value) : undefined;
   if (!url) throw new Error('Enter a valid HTTP or HTTPS URL.');
   const assessment = await allowedScan({kind:'url',url:url.url});
@@ -308,8 +315,8 @@ ipcMain.handle('check-open', async (event, value: unknown) => {
 ipcMain.handle('open', async (event, code: unknown) => {
   sender(event);
   const ticket = openTicket;
-  openTicket = undefined;
   if (!ticket || code !== ticket.code || ticket.expiresAt <= Date.now()) throw new Error('Run Check and open again.');
+  openTicket = undefined;
   const generation=openGeneration;
   await policyQueue;
   if(exactLookup(policy,ticket.url).match) throw new Error('Destination blocked by a verified rule.');

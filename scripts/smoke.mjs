@@ -827,6 +827,29 @@ try {
       globalThis.agent007OpenedUrls=[];
       shell.openExternal=async target=>{globalThis.agent007OpenedUrls.push(target);};
     });
+    const staleUrl=origin+'/stale-confirmation';
+    const staleCode=await win.evaluate(async target=>(await window.agent007.checkOpen(target)).code,staleUrl);
+    assert.ok(staleCode);
+    await win.locator('#text').fill('A different message');
+    await win.getByRole('button',{name:'Confirm and open'}).waitFor({state:'detached'});
+    await assert.rejects(win.evaluate(code=>window.agent007.open(code),staleCode),/Run Check and open again/);
+    const replacedCode=await win.evaluate(async target=>(await window.agent007.checkOpen(target)).code,staleUrl);
+    assert.ok(replacedCode);
+    await win.evaluate(()=>window.agent007.scan({kind:'sms',text:'New message'},false));
+    await assert.rejects(win.evaluate(code=>window.agent007.open(code),replacedCode),/Run Check and open again/);
+    await win.locator('#text').fill(staleUrl);
+    await win.locator('#check-open').click();
+    const confirmation=win.getByRole('button',{name:'Confirm and open'});
+    await confirmation.waitFor();
+    const editDuringCheck=holdFixtureReply(staleUrl);
+    try {
+      await confirmation.click();
+      await editDuringCheck.received();
+      await win.locator('#text').fill('Edited during the reputation check');
+      editDuringCheck.release();
+      await win.getByText(/Run Check and open again/).waitFor({timeout:5000});
+      assert.deepEqual(await electron.evaluate(()=>globalThis.agent007OpenedUrls),[]);
+    } finally {editDuringCheck.release();heldReputation=undefined;}
     const policyUpdate=join(temporary,'updated-policy.json');
     const writeUpdate=async(version,additional=[])=>{
       const base=JSON.parse(raw.toString());

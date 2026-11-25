@@ -33,6 +33,8 @@ Try dropping a courier link, checking a pasted request to change payment details
 
 The desktop applies one signed policy update at a time and checks the active policy again before opening a confirmed URL. A newer policy can block a destination while the optional reputation lookup is in progress.
 
+Editing the input, starting another scan, or closing the full scanner invalidates its pending open confirmation. The desktop checks that confirmation again before handing a URL to the browser.
+
 The generic **Message** input and browser text selections use the same rule-based checks for credential requests, family contact changes, delivery problems and similar message cues. The experimental text classifier runs when you choose **SMS**.
 
 Exact URL verification uses the destination as supplied. In prose, punctuation attached to a URL is kept because it can be part of the address. Use **Ask Agent007** on the link itself when sentence punctuation makes its end unclear. [URI delimiters and punctuation](https://www.rfc-editor.org/rfc/rfc3986.html#appendix-C)

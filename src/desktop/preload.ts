@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('agent007', {
   policyStatus: () => ipcRenderer.invoke('policy-status'),
   loadPolicy: () => ipcRenderer.invoke('load-policy'),
   checkOpen: (url: string) => ipcRenderer.invoke('check-open',url),
+  invalidateOpen: () => ipcRenderer.invoke('invalidate-open'),
   open: (ticket: string) => ipcRenderer.invoke('open',ticket),
   feedback: (report: unknown) => ipcRenderer.invoke('feedback',report),
   feedbackCounts: () => ipcRenderer.invoke('feedback-counts'),
