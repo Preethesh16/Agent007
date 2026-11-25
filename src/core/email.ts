@@ -5,27 +5,43 @@ import jsQR from 'jsqr';
 import { MAX_TEXT, MAX_URL, type ScanRequest } from './scan';
 
 export const MAX_MIME = 5 * 1024 * 1024;
-function getLinks(html: string): NonNullable<ScanRequest['links']> {
+function readHtml(html: string) {
   const links: NonNullable<ScanRequest['links']> = [];
+  let urlText = '';
   const tree = parse(html.slice(0, MAX_MIME));
   type Node = {nodeName: string; value?: string; childNodes?: Node[]; attrs?: {name: string; value: string}[]};
-  const stack: Node[] = [tree];
-  while (stack.length && links.length < 16) {
-    const node = stack.pop()!;
-    if (node.nodeName === 'a') {
-      const url = node.attrs?.find(a => a.name === 'href')?.value;
-      const label = node.childNodes?.map(n => n.value ?? '').join('').trim();
-      if (url && url.length <= MAX_URL) links.push({url, label: label?.slice(0,320)});
+  type Link = (typeof links)[number];
+  const stack: {node: Node; anchor?: Link | null; after?: boolean}[] = [{node: tree}];
+  const blocks = /^(address|article|blockquote|br|div|h[1-6]|hr|li|ol|p|pre|section|table|td|th|tr|ul)$/u;
+  while (stack.length) {
+    const {node, anchor, after} = stack.pop()!;
+    const name = node.nodeName;
+    const url = name === 'a' ? node.attrs?.find(a => a.name === 'href')?.value : undefined;
+    const boundary = blocks.test(name) || url !== undefined;
+    if (boundary && anchor === undefined && urlText.length < MAX_TEXT) urlText += '\n';
+    if (after || /^(head|script|style|template|noscript)$/u.test(name) || node.attrs?.some(a => a.name === 'hidden')) continue;
+    if (name === '#text') {
+      if (anchor && (anchor.label?.length ?? 0) < 320) anchor.label = ((anchor.label ?? '') + (node.value ?? '')).slice(0,320);
+      if (anchor === undefined && urlText.length < MAX_TEXT) urlText += node.value?.slice(0,MAX_TEXT - urlText.length) ?? '';
+      continue;
     }
-    for (const child of [...(node.childNodes ?? [])].reverse()) stack.push(child);
+    let link = anchor;
+    if (url !== undefined) {
+      link = url && url.length <= MAX_URL && links.length < 16 ? {url} : null;
+      if (link) links.push(link);
+    }
+    if (boundary && node.childNodes?.length) stack.push({node, anchor, after:true});
+    for (let i = (node.childNodes?.length ?? 0) - 1; i >= 0; i--) stack.push({node:node.childNodes![i], anchor:link});
   }
-  return links;
+  for (const link of links) link.label = link.label?.trim() || undefined;
+  return {links, urlText};
 }
 
 export async function parseEmail(raw: Uint8Array): Promise<ScanRequest> {
   if (!raw.byteLength || raw.byteLength > MAX_MIME) throw new Error('The original email must be between 1 byte and 5 MiB.');
-  const mail = await simpleParser(Buffer.from(raw), {skipImageLinks: true, skipTextLinks: true});
-  const links = getLinks(mail.html || '');
+  const mail = await simpleParser(Buffer.from(raw), {skipImageLinks: true, skipTextLinks: true, skipTextToHtml: true});
+  const html = mail.html && readHtml(mail.html);
+  const links = html ? html.links : [];
   let qrCount = 0;
   for (const file of mail.attachments.slice(0,4)) {
     const png = file.content;
@@ -45,6 +61,7 @@ export async function parseEmail(raw: Uint8Array): Promise<ScanRequest> {
   return {
     kind: 'email',
     text: [mail.subject, mail.text].filter(Boolean).join('\n').slice(0,MAX_TEXT),
+    urlText: html ? html.urlText : undefined,
     from: mail.from?.text.slice(0, MAX_TEXT), replyTo: mail.replyTo?.text.slice(0,MAX_TEXT),
     links, attachmentCount: Math.min(mail.attachments.length,1000), qrCount,
   };

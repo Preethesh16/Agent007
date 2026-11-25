@@ -38,7 +38,15 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
     const links=Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href]'))
       .filter(visible).slice(0,16)
       .flatMap(link=>link.href.length<=4096?[{url:link.href,label:cap(link.innerText,320)}]:[]);
-    return {kind:'email',from,text:cap([subject,root.innerText].filter(Boolean).join('\n')),links};
+    let urlText='';
+    const nodes=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    for(let node=nodes.nextNode();node&&urlText.length<16_384;node=nodes.nextNode()) {
+      const parent=node.parentElement;
+      if(parent&&!parent.closest('a[href],script,style,template,noscript')&&visible(parent)) {
+        urlText+=(node.nodeValue+'\n').slice(0,16_384-urlText.length);
+      }
+    }
+    return {kind:'email',from,text:cap([subject,root.innerText].filter(Boolean).join('\n')),links,urlText};
   }
   const root=document.body;
   if(!root) return;

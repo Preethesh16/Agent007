@@ -388,7 +388,9 @@ try {
       globalThis.agent007BackgroundCaptures=[];
       chrome.scripting.executeScript=async details=>{
         if(details.args?.[0]==='website') globalThis.agent007BackgroundCaptures.push(details.target.tabId);
-        return execute(details);
+        const captures=await execute(details);
+        if(details.args?.[0]==='email') globalThis.agent007EmailCapture=captures[0]?.result;
+        return captures;
       };
     });
     for(const fixture of webmail){
@@ -403,8 +405,11 @@ try {
       const transparentLink='<a style="opacity:0" href="https://transparent.example/verify">https://demobank.example/</a>';
       const single=message('The meeting is tomorrow.'+hiddenLink+transparentLink+
         '<span class="gD" email="inside-message@fixture.example">Example signature</span>');
+      const linkEvidence=message('<p><a href="https://destination.example/"><span>https://label.example/</span></a></p>'+
+        '<p>Related: https://standalone.example/</p>');
       await browser.route(provider.origin+'/**',route=>route.fulfill({status:200,contentType:'text/html',
-        body:route.request().url().includes('agent007-single')?single:first+second+card}));
+        body:route.request().url().includes('agent007-links')?linkEvidence:
+          route.request().url().includes('agent007-single')?single:first+second+card}));
       await target.goto(provider.origin+'/agent007-thread');
       const tabId=await worker.evaluate(async origin=>{
         const find=chrome.tabs.query.bind(chrome.tabs);
@@ -440,6 +445,13 @@ try {
       await popup.getByText('Evidence and coverage',{exact:true}).click();
       await popup.getByText('Sender: unavailable',{exact:true}).waitFor();
       assert.equal(await worker.evaluate(id=>globalThis.agent007BackgroundCaptures.includes(id),tabId),false);
+      await target.goto(provider.origin+'/agent007-links');
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
+      const captured=await worker.evaluate(()=>globalThis.agent007EmailCapture);
+      assert.deepEqual(captured.links,[{url:'https://destination.example/',label:'https://label.example/'}]);
+      assert.match(captured.urlText,/https:\/\/standalone\.example\//);
+      assert.doesNotMatch(captured.urlText,/label\.example/);
     }
     console.log('Browser smoke passed: Ask selection, signed URL block, pause and expiry rechecks, policy serialization, advisory warnings and scoped webmail fixtures.');
   }

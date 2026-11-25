@@ -14,7 +14,7 @@ export type Observation = {
   detail: string;
 };
 export type ScanRequest = {
-  kind: Kind; text?: string; url?: string; from?: string; replyTo?: string;
+  kind: Kind; text?: string; urlText?: string; url?: string; from?: string; replyTo?: string;
   links?: {url: string; label?: string}[]; formActions?: string[];
   sensitiveForm?: boolean; attachmentCount?: number; qrCount?: number;
 };
@@ -76,6 +76,7 @@ export function isScanRequest(value: unknown): value is ScanRequest {
   const r = value as ScanRequest;
   return ['email','sms','url','website','message'].includes(r.kind)
     && [r.text,r.url,r.from,r.replyTo].every(v => v === undefined || typeof v === 'string' && v.length <= MAX_TEXT)
+    && (r.urlText === undefined || r.kind === 'email' && typeof r.urlText === 'string' && r.urlText.length <= MAX_TEXT)
     && (r.links === undefined || Array.isArray(r.links) && r.links.length <= 24
       && r.links.every(l => !!l && typeof l.url === 'string' && l.url.length <= MAX_URL
         && (l.label === undefined || typeof l.label === 'string' && l.label.length <= 320)))
@@ -137,7 +138,8 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   if (website) coverage.page = 'observed';
   if (request.sensitiveForm) add('sensitive_form', 'website', 'The visible page contains a sensitive input field.');
 
-  const textUrls = website ? [] : body.match(/https?:\/\/[^\s<>"']+/giu) ?? [];
+  const urlText = request.kind === 'email' ? request.urlText ?? request.text ?? '' : body;
+  const textUrls = website ? [] : urlText.match(/https?:\/\/[^\s<>"']+/giu) ?? [];
   const urls = [request.url, ...(request.links ?? []).map(l => l.url), ...(request.formActions ?? []),
     ...textUrls.map(url => url.replace(/[.,);!?]+$/u, ''))];
   const targets = new Map<string, NonNullable<ReturnType<typeof parseTarget>>>();

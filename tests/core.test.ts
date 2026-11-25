@@ -101,6 +101,24 @@ test('original MIME finds inert HTML link and checks displayed-vs-real destinati
   assert.equal(result.coverage.authentication,'unavailable');
   await assert.rejects(parseEmail(new Uint8Array(0)));
 });
+test('structured email only checks hrefs and standalone URLs for reputation',async () => {
+  const label='https://listed.example/';
+  const actual='https://actual.example/';
+  const standalone='https://standalone.example/Ｆile';
+  const mime=(type:string, body:string)=>parseEmail(Buffer.from(`Subject: Link\r\nContent-Type: text/${type}; charset=utf-8\r\n\r\n${body}`));
+  const markup=`<p><a href="${actual}"><span>https://listed.</span><b>example/</b></a></p><p>${standalone}</p>`;
+  const checked: string[]=[];
+  const scan=async (type:string, body:string)=>assess(await mime(type,body),url=>{
+    checked.push(url);
+    return {state:'observed',match:url===label};
+  });
+  const mismatch=await scan('html',markup);
+  assert.equal(mismatch.verdict,'suspicious');
+  assert.ok(mismatch.evidence.some(e=>e.code==='link_label_mismatch'));
+  assert.deepEqual(checked,[actual,new URL(standalone).href]);
+  assert.equal((await scan('html',`${markup}<p>${label}</p>`)).verdict,'verified_threat');
+  assert.equal((await scan('plain',label)).verdict,'verified_threat');
+});
 test('Ed25519 snapshots reject tampering and expiry; exact URL rules are constrained', async () => {
   if (!globalThis.crypto) Object.defineProperty(globalThis,'crypto',{value:webcrypto});
   const {privateKey,publicKey} = generateKeyPairSync('ed25519');
