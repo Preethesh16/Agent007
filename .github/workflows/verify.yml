@@ -77,5 +77,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: xvfb-run -a npm run smoke
       - run: sudo apt-get install -y nftables
-      - run: systemd-analyze verify --man=no dist/native/agent007-nftables.service
+      - name: Verify the Linux service definition
+        run: |
+          unit_dir="$(mktemp -d)"
+          sed "s|/usr/bin/node|$(command -v node)|" dist/native/agent007-nftables.service > "$unit_dir/agent007-nftables.service"
+          systemd-analyze verify --man=no "$unit_dir/agent007-nftables.service"
       - run: sudo unshare --net sh -c 'ip link set lo up && ip -6 addr add 2001:db8::99/128 dev lo nodad && exec "$1" scripts/native-smoke.mjs' sh "$(command -v node)"
