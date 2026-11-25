@@ -28,6 +28,7 @@ export function render(result: Assessment, open?: () => Promise<void>) {
     const list=add('ul','');
     for (const item of reasons) add('li',item.detail,list);
   }
+  if (selected?.length) add('p','Model reviewed the highlighted findings.').className='hint';
   add('p',actions[result.action]);
   const details = add('details','');
   add('summary','Evidence and coverage',details);

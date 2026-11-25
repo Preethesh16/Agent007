@@ -143,6 +143,7 @@ try {
       });
       assert.equal(await popup.locator('#result > ul > li').count(),1);
       assert.match(await popup.locator('#result > ul > li').textContent(),/new payment instructions/);
+      await popup.getByText('Model reviewed the highlighted findings.').waitFor();
       await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
       const obsolete=holdModelReply();
       try {
@@ -261,6 +262,7 @@ try {
       await win.locator('#local-explanation-status').waitFor({state:'detached',timeout:2500});
       assert.equal(await win.locator('#result > ul > li').count(),1);
       assert.match(await win.locator('#result > ul > li').textContent(),/new payment instructions/);
+      await win.getByText('Model reviewed the highlighted findings.').waitFor();
     } finally {review.release();heldReview=undefined;}
     const superseded=holdModelReply();
     try {
