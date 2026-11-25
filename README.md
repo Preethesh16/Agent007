@@ -71,6 +71,8 @@ unshare --user --map-root-user --net sh -c 'ip link set lo up && ip -6 addr add 
 
 The desktop smoke needs a display, for example Xvfb on Linux. The native smoke uses an isolated network namespace with local fixtures. It does not install firewall rules in the host namespace. The browser test exercises actual Chromium extension rules, a fixture page, privacy of entered credential values, and pause. The dependency, type-check, build and unit jobs run on Linux, Windows and macOS.
 
+On Linux with WireGuard tools and kernel support, run `node scripts/linux-routing-smoke.mjs` for the routing checks. This test creates two disposable network namespaces and verifies the local endpoint rule on a WireGuard connection, the separate relay path, and coexistence with another nftables rule.
+
 ## Pilot status
 
 The desktop/browser app, signed fixture policy and Linux adapter support controlled pilot development. [Fresh Ubuntu VM results](research/linux-install-validation.md) cover the desktop sandbox and service lifecycle. Live threat intelligence and cloud deployments, calibrated multilingual accuracy, and a current real-world evaluation corpus require pilot configuration and validation. Real Gmail and Outlook layouts should be checked with consenting test accounts. The application never fetches arbitrary destinations to score a selected URL.
