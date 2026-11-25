@@ -90,13 +90,25 @@ try {
     assert.throws(()=>nft(['list','table','inet','agent007']));
     assert.equal(await stop(current),0);
   }
-  await issue(3,Date.now()+30_000,['127.0.0.2']);
+  const crashLeaseEnds=Date.now()+3500;
+  await issue(3,crashLeaseEnds,['127.0.0.2']);
   current=launch();
   assert.match(await ready(current.helper),/active/);
   await assert.rejects(checkV4('127.0.0.2'),{name:'TimeoutError'});
+  assert.equal(current.helper.kill('SIGKILL'),true);
+  assert.equal((await current.exit)[1],'SIGKILL');
+  await delay(Math.max(0,crashLeaseEnds+250-Date.now()));
+  assert.equal((await checkV4('127.0.0.2')).status,200);
+
+  // Start with a newer empty policy to prove crash recovery releases the lock and cleans the old table.
+  await issue(4,Date.now()+30_000,[]);
+  current=launch();
+  assert.match(await ready(current.helper),/active/);
+  assert.equal((await readStatus()).state,'ready');
   assert.equal(await stop(current),0);
   assert.equal((await checkV4('127.0.0.2')).status,200);
-  console.log('Linux nftables smoke passed: IPv4 and IPv6 block and expiry, allowed neighbors, watchdog lock, restart replay protection and recovery.');
+  assert.throws(()=>nft(['list','table','inet','agent007']));
+  console.log('Linux nftables smoke passed: IPv4/IPv6 blocking, expiry after a crash, allowed neighbors, watchdog lock, restart replay protection and recovery.');
 } finally {
   if(current) await stop(current).catch(()=>{});
   for(const endpoint of [server,serverV6]) {
