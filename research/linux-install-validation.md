@@ -14,6 +14,8 @@ Two clean-install failures informed the changes. The default systemd stop sent t
 
 ## Native routing coverage
 
+The watchdog and manual pause now share a lock for the `inet agent007` table in each Linux network namespace. The Linux namespace test rejected a competing watchdog with a different policy file and a concurrent manual pause. It allowed an operation in a separate namespace. The Ubuntu 24.04.5 systemd guest also preserved the signed IPv4 block when a concurrent pause was rejected, restored protection on service restart, and restored traffic with the table removed on stop.
+
 The Linux routing smoke test creates two isolated peers with a real WireGuard interface. The protected namespace could reach an IPv4 fixture over the tunnel before loading the policy. An active signed rule blocked direct connections to that tunnel destination. Stopping Agent007 restored those connections. A separate nftables output rule continued counting packets and survived the stop. [WireGuard configuration](https://www.wireguard.com/quickstart/) · [nftables reference](https://netfilter.org/projects/nftables/manpage.html)
 
 For the relay case, a fixed test-only endpoint in the peer namespace made its own request to the fixture. The protected namespace contacted the relay address, which stayed reachable under the signed destination rule. This is the boundary of native endpoint filtering. A service that makes a separate connection supplies its own destination from its network namespace. Browsers also have Agent007’s separate exact-URL policy.

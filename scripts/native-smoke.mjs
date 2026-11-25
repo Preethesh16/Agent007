@@ -13,15 +13,17 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const namespace=readlinkSync('/proc/self/ns/net');
-const [mode,parentNamespace]=process.argv.slice(2);
+const mounts=readlinkSync('/proc/self/ns/mnt');
+const [mode,parentNamespace,parentMounts]=process.argv.slice(2);
 if(!mode){
   const flags=process.getuid()===0?[]:['--user','--map-root-user'];
-  execFileSync('unshare',[...flags,'--net','--',process.execPath,fileURLToPath(import.meta.url),
-    '--network-fixture',namespace],{stdio:'inherit'});
+  execFileSync('unshare',[...flags,'--mount','--propagation','private','--net','--',process.execPath,fileURLToPath(import.meta.url),
+    '--network-fixture',namespace,mounts],{stdio:'inherit'});
   process.exit(0);
 }
-assert.ok(mode==='--network-fixture'&&parentNamespace&&namespace!==parentNamespace,
-  'A separate Linux test network namespace is required.');
+assert.ok(mode==='--network-fixture'&&parentNamespace&&namespace!==parentNamespace&&parentMounts&&mounts!==parentMounts,
+  'Separate Linux test network and mount namespaces are required.');
+execFileSync('mount',['-t','tmpfs','-o','mode=0755,size=4m','tmpfs','/run']);
 
 const ipv6='2001:db8::99';
 execFileSync('ip',['link','set','lo','up']);
@@ -95,9 +97,10 @@ async function startDohFixture(){
     request.on('error',reject);
   });
 }
-function launch(){
-  const helper=spawn(process.execPath,['dist/native/linux-filter.cjs','--watch',fixture],{
-    env:{...process.env,AGENT007_POLICY_KEY:key,AGENT007_NATIVE_STATUS_FILE:status},stdio:['ignore','ignore','pipe'],
+const helperEnv={...process.env,AGENT007_POLICY_KEY:key,AGENT007_NATIVE_STATUS_FILE:status};
+function launch(policy=fixture){
+  const helper=spawn(process.execPath,['dist/native/linux-filter.cjs','--watch',policy],{
+    env:helperEnv,stdio:['ignore','ignore','pipe'],
   });
   return {helper,exit:once(helper,'exit')};
 }
@@ -134,14 +137,26 @@ try {
   existing.write('existing fixture');
   assert.equal((await reflected)[0].toString(),'existing fixture');
 
-  const expires=Date.now()+5000;
+  const expires=Date.now()+7000;
   await issue(2,expires);
   current=launch();
   assert.match(await ready(current.helper),/active/);
   assert.equal((await readStatus()).state,'active');
-  const competing=launch();
-  assert.match(await ready(competing.helper),/already holds this policy lock/);
+  const alternate=join(dir,'other-policy.json');
+  await writeFile(alternate,await readFile(fixture),{mode:0o600});
+  const competing=launch(alternate);
+  assert.match(await ready(competing.helper),/owns this network namespace/);
   assert.equal((await competing.exit)[0],1);
+  const pauseArgs=['dist/native/linux-filter.cjs','--pause'];
+  assert.throws(()=>execFileSync(process.execPath,pauseArgs,{env:helperEnv,stdio:'pipe'}),error=>{
+    assert.equal(error.status,1);
+    assert.match(error.stderr.toString(),/owns this network namespace/);
+    return true;
+  });
+  execFileSync('unshare',['--net','--',process.execPath,...pauseArgs],{
+    env:{...helperEnv,AGENT007_NATIVE_STATUS_FILE:join(dir,'neighbor-status.json')},stdio:'pipe',
+  });
+  assert.equal((await readStatus()).state,'active');
   assert.equal((await checkV4('127.0.0.1')).status,200);
   assert.equal((await checkV6('::1')).status,200);
   const resolvedDuringBlock=await resolveFixture();
@@ -192,6 +207,9 @@ try {
   assert.equal((await current.exit)[1],'SIGKILL');
   await delay(Math.max(0,crashLeaseEnds+250-Date.now()));
   assert.equal((await checkV4('127.0.0.2')).status,200);
+  execFileSync(process.execPath,pauseArgs,{env:helperEnv,stdio:'pipe'});
+  assert.equal((await readStatus()).state,'paused');
+  assert.throws(()=>nft(['list','table','inet','agent007']));
 
   // Start with a newer empty policy to prove crash recovery releases the lock and cleans the old table.
   await issue(4,Date.now()+30_000,[]);

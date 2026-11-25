@@ -1,27 +1,44 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, rename, unlink } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { lstat, mkdir, open, readlink, rename, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 type PolicyFloor = {version:number;digest:string};
 
-export async function takeLinuxPolicyLock(path:string) {
+async function takeLinuxLock(path:string,busy:string) {
   const lock=await open(path,constants.O_RDWR|constants.O_CREAT|constants.O_NOFOLLOW|constants.O_NONBLOCK,0o600);
   try {
     const info=await lock.stat();
-    if(!info.isFile()||info.uid!==0||(info.mode&0o022)!==0) throw new Error('Invalid Linux policy lock file.');
+    if(!info.isFile()||info.uid!==0||(info.mode&0o022)!==0) throw new Error('Invalid Agent007 lock file.');
     // The child shares the open file description. The watchdog keeps the lock until it closes this handle.
     const result=spawnSync('/usr/bin/flock',['--exclusive','--nonblock','3'],{
       stdio:['ignore','ignore','pipe',lock.fd],
     });
     if(result.error) throw result.error;
-    if(result.status!==0) throw new Error('Another Agent007 watchdog already holds this policy lock.');
+    if(result.status!==0) throw new Error(busy);
     return lock;
   } catch(error) {
     await lock.close();
     throw error;
   }
+}
+
+export function takeLinuxPolicyLock(path:string) {
+  return takeLinuxLock(path,'Another Agent007 watchdog already holds this policy lock.');
+}
+
+export async function takeLinuxNamespaceLock() {
+  const runtime='/run/agent007';
+  const id=(await readlink('/proc/self/ns/net')).match(/^net:\[(\d+)\]$/)?.[1];
+  if(!id) throw new Error('Unable to identify the current Linux network namespace.');
+  await mkdir(runtime,{recursive:true,mode:0o755});
+  const info=await lstat(runtime);
+  if(!info.isDirectory()||info.uid!==0||(info.mode&0o022)!==0) {
+    throw new Error('Use an Agent007 runtime directory writable only by root.');
+  }
+  return takeLinuxLock(join(runtime,`nft-${id}.lock`),
+    'Another Agent007 operation owns this network namespace. Stop its watchdog before clearing rules.');
 }
 
 export async function readPolicyFile(path:string, limit:number, requireRoot:boolean) {

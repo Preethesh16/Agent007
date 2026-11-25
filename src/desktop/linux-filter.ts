@@ -5,7 +5,7 @@ import { lstat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { clearLinuxRules, linuxRules } from '../core/linux-policy';
 import { nativeStatusPath, publishNativeStatus, type NativeState } from './native-status';
-import { acceptLinuxPolicy, readPolicyFile, takeLinuxPolicyLock } from './linux-policy-state';
+import { acceptLinuxPolicy, readPolicyFile, takeLinuxNamespaceLock, takeLinuxPolicyLock } from './linux-policy-state';
 import { verifyPolicy, type SignedPolicy } from '../core/policy';
 
 const [mode,file] = process.argv.slice(2);
@@ -41,7 +41,11 @@ async function main() {
   if (process.platform !== 'linux' || live && process.getuid?.() !== 0) {
     throw new Error('Live Agent007 filters require a Linux administrator.');
   }
-  if (mode === '--pause') {pause();await report('paused');return;}
+  if (mode === '--pause') {
+    const lock=await takeLinuxNamespaceLock();
+    try {pause();await report('paused');} finally {await lock.close();}
+    return;
+  }
   if (!file || !['--preview','--watch'].includes(mode)) throw new Error('Usage: linux-filter --preview POLICY | --watch POLICY | --pause');
   const load = async () => {
     const signed=JSON.parse(await readPolicyFile(file,768_256,live)) as SignedPolicy;
@@ -54,7 +58,11 @@ async function main() {
     throw new Error('Use a policy directory owned and writable only by root.');
   }
   const floorPath=file+'.accepted';
-  const lock=await takeLinuxPolicyLock(file+'.lock');
+  const namespaceLock=await takeLinuxNamespaceLock();
+  const lock=await takeLinuxPolicyLock(file+'.lock').catch(async error=>{
+    await namespaceLock.close();
+    throw error;
+  });
   const signal = new AbortController();
   for (const name of ['SIGTERM','SIGINT'] as const) process.once(name,()=>signal.abort());
   let lastNotice='';
@@ -79,7 +87,9 @@ async function main() {
     }
   } finally {
     try {pause();await report('paused');}
-    finally {await lock.close();}
+    finally {
+      try {await lock.close();} finally {await namespaceLock.close();}
+    }
   }
 }
 void main().catch(error=>{console.error(error.message);process.exitCode=1;});

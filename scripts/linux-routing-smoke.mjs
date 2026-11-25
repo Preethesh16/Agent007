@@ -10,8 +10,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const script=fileURLToPath(import.meta.url);
-const [mode,parentNamespace]=process.argv.slice(2);
+const [mode,parentNamespace,parentMounts]=process.argv.slice(2);
 const namespace=readlinkSync('/proc/self/ns/net');
+const mounts=readlinkSync('/proc/self/ns/mnt');
 const underlay=['192.0.2.1','192.0.2.2'];
 const tunnel=['198.51.100.1','198.51.100.2'];
 const listenPorts=['51941','51942'];
@@ -132,10 +133,14 @@ async function routingTest(){
 
 if(!mode){
   const flags=process.getuid()===0?[]:['--user','--map-root-user'];
-  execFileSync('unshare',[...flags,'--net','--',process.execPath,script,'--test',namespace],{stdio:'inherit'});
+  execFileSync('unshare',[...flags,'--mount','--propagation','private','--net','--',process.execPath,script,'--test',namespace,mounts],{stdio:'inherit'});
 } else {
   assert.ok(parentNamespace&&namespace!==parentNamespace,'A separate Linux test network namespace is required.');
   if(mode==='--peer') await peerFixture();
-  else if(mode==='--test') await routingTest();
+  else if(mode==='--test') {
+    assert.ok(parentMounts&&mounts!==parentMounts,'A separate Linux test mount namespace is required.');
+    command('mount',['-t','tmpfs','-o','mode=0755,size=4m','tmpfs','/run']);
+    await routingTest();
+  }
   else throw new Error('Unknown routing smoke mode.');
 }
