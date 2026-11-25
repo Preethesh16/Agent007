@@ -7,6 +7,7 @@ type Outcome={row:InputRow;result:Assessment;rules:Assessment;localMs:number;mod
 
 const custom=process.argv.slice(2).find(x=>!x.startsWith('--'));
 const useModel=process.argv.includes('--ollama');
+const candidatePath=process.argv.slice(2).find(x=>x.startsWith('--sms-candidate='))?.slice('--sms-candidate='.length);
 const input=await readFile(custom??'research/evaluation-fixtures.jsonl','utf8');
 const rows=input.trim().split('\n').map(line=>JSON.parse(line) as InputRow);
 const ids=new Set<string>();
@@ -21,6 +22,15 @@ for(const row of rows){
   if(phases.has(row.campaign)&&phases.get(row.campaign)!==row.phase) throw new Error('Campaign overlaps phases.');
   phases.set(row.campaign,row.phase);
 }
+const candidate=await (async()=>{
+  if(candidatePath===undefined) return;
+  if(!custom||!candidatePath) throw new Error('Candidate comparison requires an external SMS audit and a prediction file.');
+  const predicted:unknown=JSON.parse(await readFile(candidatePath,'utf8'));
+  const permitted=new Set(rows.filter(r=>r.phase==='holdout'&&r.request.kind==='sms').map(r=>r.id));
+  if(!Array.isArray(predicted)||new Set(predicted).size!==predicted.length
+    ||predicted.some(id=>typeof id!=='string'||!permitted.has(id))) throw new Error('Invalid SMS candidate predictions.');
+  return new Set<string>(predicted);
+})();
 const outcomes:Outcome[]=[];
 for(const row of rows.filter(r=>r.phase==='holdout')){
   const start=performance.now();
@@ -55,6 +65,10 @@ console.log(JSON.stringify({
     rulesOnly:summarize(outcomes,o=>warn(o.rules)),
     smsTextClassifier:summarize(outcomes.filter(o=>o.row.request.kind==='sms'),o=>o.result.evidence.some(e=>e.code==='sms_text_model')),
     fused:summarize(outcomes,o=>warn(o.result)),
+    ...(candidate?{
+      smsCandidate:summarize(outcomes.filter(o=>o.row.request.kind==='sms'),o=>candidate.has(o.row.id)),
+      smsFusedWithCandidate:summarize(outcomes.filter(o=>o.row.request.kind==='sms'),o=>warn(o.result)||candidate.has(o.row.id)),
+    }:{}),
   },
   concerns:{abstained:outcomes.filter(o=>o.result.verdict==='unable_to_assess').length,p95LocalMs:p95(outcomes.map(o=>o.localMs))},
   cohorts:{surface:groups(o=>o.row.request.kind),language:groups(o=>o.row.language),

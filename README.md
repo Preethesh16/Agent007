@@ -76,7 +76,7 @@ The desktop can use Google's [open-source Web Risk Update client](https://github
 
 `npm run --silent evaluate` scores the separate synthetic holdout fixtures and emits JSON with reputation-only and rules-only baselines, an SMS text-only baseline, fused results, cohort counts, Wilson intervals and latency. Provide a compatible JSONL file after `--` to evaluate a permitted corpus. The script rejects repeated IDs and campaigns shared across development and holdout. `--ollama` additionally measures structured explanation availability and latency. See the bundled fixture fields for the input format. Synthetic fixture results exercise the pipeline and do not estimate real-world recall.
 
-See the [public SMS audit](research/sms-public-audit.md) for the measured coverage gap on published message corpora.
+See the [public SMS audit](research/sms-public-audit.md) for the measured coverage gap on published message corpora. The [candidate comparison](research/sms-candidate-experiment.md) records why the alternative model remains experimental.
 
 ### Desktop bundle
 
