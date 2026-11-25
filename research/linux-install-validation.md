@@ -18,4 +18,10 @@ The Linux routing smoke test creates two isolated peers with a real WireGuard in
 
 For the relay case, a fixed test-only endpoint in the peer namespace made its own request to the fixture. The protected namespace contacted the relay address, which stayed reachable under the signed destination rule. This is the boundary of native endpoint filtering. A service that makes a separate connection supplies its own destination from its network namespace. Browsers also have Agent007’s separate exact-URL policy.
 
-This test verifies one Linux WireGuard and relay topology with local IPv4 fixtures. Verification of hardware suspend and resume, managed VPN clients, and encrypted DNS paths remains separate.
+This test verifies one Linux WireGuard and relay topology with local IPv4 fixtures. Managed VPN clients and encrypted DNS paths require separate checks.
+
+## Suspend and resume in QEMU
+
+On Ubuntu 24.04.5 with kernel `6.8.0-151-generic` and nftables `1.0.9`, the shipped service was tested across ACPI deep suspend using QEMU `11.1.3` with KVM. QEMU reported `suspended` and then `running`, and the guest retained its boot ID. Two signed loopback endpoints were blocked before sleep. The endpoint that expired during sleep still blocked connections immediately after waking on the original implementation. [QEMU suspend and wake interface](https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html) · [Linux sleep states](https://kernel.org/doc/html/latest/admin-guide/pm/sleep-states.html)
+
+After adding the absolute `meta time` cutoff, the first successful post-wake probe reached the expired endpoint while the current endpoint still timed out. The unsigned neighbor was reachable before and after. The watchdog's status timestamp matched its pre-sleep value at that probe, so the packet outcomes did not depend on a refresh. The Linux namespace test also extends one test element's kernel timeout and verifies that the expired timestamp releases traffic while the element is still present. Physical laptop sleep and resume remain unverified. [nftables packet time matching](https://netfilter.org/projects/nftables/manpage.html#META_EXPRESSIONS)

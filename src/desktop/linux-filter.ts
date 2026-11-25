@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { clearLinuxRules, linuxRules } from '../core/linux-policy';
 import { nativeStatusPath, publishNativeStatus, type NativeState } from './native-status';
 import { acceptLinuxPolicy, readPolicyFile, takeLinuxPolicyLock } from './linux-policy-state';
-import { activeRules, verifyPolicy, type SignedPolicy } from '../core/policy';
+import { verifyPolicy, type SignedPolicy } from '../core/policy';
 
 const [mode,file] = process.argv.slice(2);
 const key = process.env.AGENT007_POLICY_KEY ?? '';
@@ -48,7 +48,7 @@ async function main() {
     const policy=await verifyPolicy(signed,key);
     return {signed,policy};
   };
-  if (mode === '--preview') {process.stdout.write(linuxRules((await load()).policy,Date.now()));return;}
+  if (mode === '--preview') {process.stdout.write(linuxRules((await load()).policy,Date.now()).transaction);return;}
   const parent=await lstat(dirname(file));
   if(!parent.isDirectory()||parent.uid!==0||(parent.mode&0o022)!==0) {
     throw new Error('Use a policy directory owned and writable only by root.');
@@ -63,10 +63,10 @@ async function main() {
       try {
         const {signed,policy} = await load();
         await acceptLinuxPolicy(floorPath,policy.version,signed.payload);
-        const now=Date.now();
-        run(linuxRules(policy,now,hasTable()));
-        const endpoints=activeRules(policy,'ip',now);
-        await report(endpoints.length?'active':'ready',Math.min(now+45_000,Math.max(...endpoints.map(r=>r.expiresAt))));
+        const replace=hasTable();
+        const {transaction,activeUntil}=linuxRules(policy,Date.now(),replace);
+        run(transaction);
+        await report(activeUntil?'active':'ready',activeUntil);
         if(lastNotice!=='active') console.error('Agent007 native protection active.');
         lastNotice='active';
       } catch (error) {

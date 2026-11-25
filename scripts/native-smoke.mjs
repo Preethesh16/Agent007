@@ -73,7 +73,18 @@ try {
     assert.rejects(checkV4('127.0.0.2'),{name:'TimeoutError'}),
     assert.rejects(checkV6(ipv6),{name:'TimeoutError'}),
   ]);
+
+  // Simulate a kernel lease that remains in the set after the signed deadline.
+  const v4Set=`drop_v4_${Math.floor(expires/1000)}`;
+  const longLease=join(dir,'extend-fixture.nft');
+  await writeFile(longLease,[
+    `delete element inet agent007 ${v4Set} { 127.0.0.2 }`,
+    `add element inet agent007 ${v4Set} { 127.0.0.2 timeout 30s }`,
+    '',
+  ].join('\n'));
+  nft(['-f',longLease]);
   await delay(Math.max(0,expires+250-Date.now()));
+  assert.match(nft(['get','element','inet','agent007',v4Set,'{','127.0.0.2','}']),/127\.0\.0\.2/);
   assert.equal((await checkV4('127.0.0.2')).status,200);
   assert.equal((await checkV6(ipv6)).status,200);
   assert.ok((await readStatus()).validUntil<=Date.now());
@@ -108,7 +119,7 @@ try {
   assert.equal(await stop(current),0);
   assert.equal((await checkV4('127.0.0.2')).status,200);
   assert.throws(()=>nft(['list','table','inet','agent007']));
-  console.log('Linux nftables smoke passed: IPv4/IPv6 blocking, expiry after a crash, allowed neighbors, watchdog lock, restart replay protection and recovery.');
+  console.log('Linux nftables smoke passed: IPv4/IPv6 blocking, wall-clock and crash expiry, allowed neighbors, watchdog lock, restart replay protection and recovery.');
 } finally {
   if(current) await stop(current).catch(()=>{});
   for(const endpoint of [server,serverV6]) {
