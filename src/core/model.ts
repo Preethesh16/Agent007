@@ -39,6 +39,7 @@ const interpretation:Record<string,string> = {
   brand_domain_lookalike:'A similarity to an organization domain is supporting evidence.',
   link_label_mismatch:'Displayed link text and the actual destination claim different identities.',
   form_destination:'The form submits to a different domain, which can occur in legitimate flows.',
+  form_downgrade:'The HTTPS page names an unencrypted HTTP address for a sensitive form.',
   sensitive_form:'A sensitive field exists. Its value was not inspected.',
 };
 
@@ -143,7 +144,7 @@ const verdicts = new Set(['verified_threat','suspicious','no_clear_indicators','
 const actions = new Set(['verify_independently','verify_payment','avoid_destination','review_coverage']);
 const sourceKinds = new Set(['email','sms','website','url','message']);
 const reasons = new Set(['verified_url','account_request','payment_request','sms_text_model','sms_delivery_lure','sms_account_lure','sms_payment_lure','sms_family_lure','sms_credential_lure','app_request','urgency',
-  'claimed_brand','reply_mismatch','attachments','attachment_qr','sensitive_form','brand_domain_lookalike','url_sensitive_route','brand_mismatch','link_label_mismatch','form_destination']);
+  'claimed_brand','reply_mismatch','attachments','attachment_qr','sensitive_form','brand_domain_lookalike','url_sensitive_route','brand_mismatch','link_label_mismatch','form_destination','form_downgrade']);
 
 export function codedAssessment(value: unknown): Assessment | undefined {
   if (!value || typeof value !== 'object') return;

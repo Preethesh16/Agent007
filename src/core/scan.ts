@@ -156,6 +156,9 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
     const parsed=parseTarget(action);
     return parsed?[parsed.url]:[];
   }));
+  const insecureForm = website && request.sensitiveForm && primaryPage?.url.startsWith('https:')
+    && [...formTargets].some(url=>url.startsWith('http:'));
+  if(insecureForm) add('form_downgrade','website','This HTTPS page points a sensitive form to an unencrypted HTTP address.');
   const delegatedForm = (target:NonNullable<ReturnType<typeof parseTarget>>) => website && request.sensitiveForm
     && brand?.delegatedForms?.some(pair=>pair.page===primaryPage?.url&&pair.action===target.url);
   const plainMessage = request.kind==='sms'||request.kind==='message';
@@ -209,7 +212,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
     || (payment && (mismatch || brandMismatch || labelMismatch || pressure))
     || install && (pressure || brandMismatch) || change))
     || smsLures.length>0 || smsModel && (account || payment || install)
-    || corroboratedLookalike || labelMismatch || Boolean(request.sensitiveForm && (brandMismatch || externalForm));
+    || corroboratedLookalike || labelMismatch || insecureForm || Boolean(request.sensitiveForm && (brandMismatch || externalForm));
   const insufficient = !body && !primary && !request.sensitiveForm
     || request.kind === 'url' && !primary
     || request.kind === 'url' && !!primary && coverage.reputation !== 'observed' && !finding;

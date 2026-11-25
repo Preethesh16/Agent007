@@ -224,13 +224,18 @@ try {
       const controlled='https://demobank.example/checkout';
       await browser.route('https://demobank.example/**',route=>route.fulfill({contentType:'text/html',body:
         '<title>Demo Bank</title><form id="sign-in"><input name="action" type="password" value="fixture-do-not-copy"></form>'
-        +'<button form="sign-in" formaction="https://different.example/session">Continue</button>'}));
+        +'<button form="sign-in" formaction="'+(route.request().url().endsWith('/downgrade')
+          ?'http://demobank.example/session':'https://different.example/session')+'">Continue</button>'}));
       await page.goto(controlled);
       await page.bringToFront();
       await pet.getByRole('button',{name:'Current browser page'}).click();
       await pet.locator('#result').filter({hasText:/Suspicious/}).waitFor({timeout:10_000});
       assert.match(await pet.locator('#result').textContent(),/demobank\.example/);
       assert.doesNotMatch(await pet.locator('#result').textContent(),/fixture-do-not-copy/);
+      await page.goto('https://demobank.example/downgrade');
+      await page.bringToFront();
+      await pet.getByRole('button',{name:'Current browser page'}).click();
+      await pet.locator('#result').filter({hasText:/A sensitive form points to an unencrypted HTTP address/}).waitFor();
 
       await popup.bringToFront();
       await popup.locator('#chat-watch').check();
@@ -324,6 +329,16 @@ try {
     assert.equal(await target.locator('input[type="password"]').isEnabled(),true);
     await warning.getByRole('button',{name:'Dismiss warning'}).click();
     await warning.waitFor({state:'detached'});
+    const downgradePage='https://transport-fixture.example/login';
+    await browser.route(downgradePage,route=>route.fulfill({status:200,contentType:'text/html',body:
+      '<form><input type="password"><button formaction="http://transport-fixture.example/login">Continue</button></form>'}));
+    await target.goto(downgradePage);
+    await warning.getByText('Agent007: suspicious sign-in or payment page').waitFor();
+    const downgrade=await worker.evaluate(async page=>{
+      const [tab]=await chrome.tabs.query({url:page});
+      return (await chrome.storage.session.get('result:'+tab.id))['result:'+tab.id];
+    },downgradePage);
+    assert.ok(downgrade.evidence.some(item=>item.code==='form_downgrade'));
     await target.goto(origin+'/another-form');
     await warning.waitFor();
     await popup.bringToFront();

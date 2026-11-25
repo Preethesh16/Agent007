@@ -6,7 +6,7 @@ import { assess, parseTarget } from '../src/core/scan';
 import { projectWebsite } from './website-page-evidence';
 
 const websiteMode=process.argv.includes('--website');
-const pageProperties=['sensitive_form','form_destination','claimed_brand','brand_mismatch','account_request','payment_request'];
+const pageProperties=['sensitive_form','form_destination','claimed_brand','brand_mismatch','account_request','payment_request','form_downgrade'];
 const names=['url length','host length','subdomains','literal IP','plain HTTP','IDN prefix',
   'host digit','path depth','query fields','encoded characters','sensitive route'];
 if(websiteMode) names.push(...pageProperties);

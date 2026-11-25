@@ -49,7 +49,7 @@ export function serveCompanion(userData:string,notice:(report:CompanionNotice|nu
         if(browser){browser.destroy();request?.done();notice(null);}
         browser=socket;
         active=true;
-        send(socket,{type:'companion-ready'});
+        send(socket,{type:'companion-ready',formDowngrade:true});
         return;
       }
       if(browser!==socket) return;

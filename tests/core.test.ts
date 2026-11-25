@@ -3,6 +3,7 @@ import { sign, generateKeyPairSync, webcrypto } from 'node:crypto';
 import test from 'node:test';
 import { assess, isScanRequest, parseTarget, type ScanRequest } from '../src/core/scan';
 import { parseEmail } from '../src/core/email';
+import { companionNotice } from '../src/core/companion';
 import { codedAssessment, explainLocally, modelPreview, validateModel } from '../src/core/model';
 import { exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../src/core/policy';
 import { projectWebsite } from '../scripts/website-page-evidence';
@@ -64,6 +65,17 @@ test('offline website projection excludes hidden fields and observes external su
   assert.equal((await assess(request,noMatch)).verdict,'suspicious');
   const story=projectWebsite('https://news.example/story','<form><input type="password" disabled></form>');
   assert.equal(story.sensitiveForm,false);
+});
+test('a same-domain HTTPS form downgrade is advisory and reaches coded explanations', async () => {
+  const request=projectWebsite('https://demobank.example/login',
+    '<form action="/login"><input type="password"><button formaction="http://demobank.example/login">Continue</button></form>');
+  const result=await assess(request,noMatch);
+  assert.equal(result.verdict,'suspicious');
+  assert.ok(codedAssessment(result)?.evidence.some(item=>item.code==='form_downgrade'));
+  assert.equal(result.evidence.some(item=>item.code==='form_destination'),false);
+  assert.match(companionNotice(result,'page').reason ?? '',/unencrypted/);
+  assert.equal(companionNotice(result,'page',false).reason,undefined);
+  assert.equal((await assess({...request,sensitiveForm:false},noMatch)).verdict,'no_clear_indicators');
 });
 test('standalone credential safety advice does not hide a separate request for the code',async()=>{
   const advisory='Do not share your account password or OTP. Our bank will never ask.';

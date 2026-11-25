@@ -7,6 +7,7 @@ const fixedReasons:Record<string,string>={
   link_label_mismatch:'The link label and destination disagree.',
   brand_mismatch:'The site differs from the organization named in the content.',
   form_destination:'A sensitive form points to another domain.',
+  form_downgrade:'A sensitive form points to an unencrypted HTTP address.',
   brand_domain_lookalike:'The address resembles a known brand.',
   sms_delivery_lure:'A delivery issue is paired with a link.',
   sms_account_lure:'An account restriction is paired with a link.',
@@ -16,10 +17,11 @@ const fixedReasons:Record<string,string>={
   account_request:'The wording asks for account verification or credentials.',
   payment_request:'The wording asks for a payment or changes to payment details.',
 };
-export function companionNotice(assessment:Assessment,source:CompanionSource):CompanionNotice {
-  const reason=assessment.verdict==='verified_threat'?fixedReasons.verified_url
-    :assessment.evidence.map(item=>fixedReasons[item.code]).find(Boolean);
-  return {source,verdict:assessment.verdict,action:assessment.action,reason,domain:source==='page'?assessment.domain:undefined};
+export function companionNotice(assessment:Assessment,source:CompanionSource,formDowngradeSupported=true):CompanionNotice {
+  const code=assessment.verdict==='verified_threat'?'verified_url'
+    :assessment.evidence.find(item=>fixedReasons[item.code]&&(formDowngradeSupported||item.code!=='form_downgrade'))?.code;
+  return {source,verdict:assessment.verdict,action:assessment.action,
+    reason:code ? fixedReasons[code] : undefined,domain:source==='page'?assessment.domain:undefined};
 }
 export function readCompanionNotice(value:unknown):CompanionNotice|undefined {
   if(!value||typeof value!=='object') return;

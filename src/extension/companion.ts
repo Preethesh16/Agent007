@@ -80,6 +80,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   const connect=()=>{
     if(port) return;
     const next=chrome.runtime.connectNative('org.agent007.model');
+    let formDowngradeSupported=false;
     port=next;
     next.onDisconnect.addListener(()=>{
       // Reading lastError acknowledges the native host may be unregistered.
@@ -91,6 +92,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
       if(message?.type==='companion-disconnected'||message?.ok===false){disconnect();return;}
       if(message?.type==='companion-ready'){
         connected=true;
+        formDowngradeSupported=message.formDowngrade===true;
         clearInterval(timer);
         timer=setInterval(()=>void watch(next),3500);
         void watch(next);
@@ -103,7 +105,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
         const parsed=parseTarget(tab.url??'');
         const restricted=parsed&&(chatHost(parsed.hostname)||parsed.hostname===webmailHosts.gmail||webmailHosts.outlook.includes(parsed.hostname));
         const request:ScanRequest=restricted?{kind:'url',url:parsed.url}:(await website(tab.id)).request;
-        const report=companionNotice(await scan(request),'page');
+        const report=companionNotice(await scan(request),'page',formDowngradeSupported);
         if(port===next) next.postMessage({type:'page-result',id:message.id,report});
       })().catch(()=>{if(port===next) next.postMessage({type:'page-result',id:message.id});});
     });

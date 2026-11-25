@@ -38,6 +38,8 @@ A second experiment compared URL-only weights with weights that also used the de
 
 Page evidence gained three detections on net over the URL-only control. The 95% upper false-warning bound for zero of 368 was 1.03%, so this trial did not prove the 1% gate. The page-weighted source holdout also missed that confidence bound, with 3 of 855 legitimate warnings and a 1.026% upper limit. In the later sample, 196 of 803 snapshots were clipped, and 76 showed a sensitive field, three showed a cross-domain form, and one mentioned a configured brand. This sample provides little evidence about regional brand and provider accuracy.
 
+A repeat added a sensitive-form transport feature for HTTPS pages with an HTTP form action, including submit-button overrides. Two of 5,208 fitting rows and zero of 803 later rows contained it. The later-sample results and false-warning bound in the table were identical. A controlled browser fixture verifies that Agent007 recognizes a same-domain downgrade and explains the advisory in the desktop companion. The public benchmark does not measure how often this condition occurs in practice.
+
 Collect more genuine login and payment pages, including documented provider flows, and retain newer campaigns and domains for a rendered-browser test. For messages, calibrate on independent email and SMS corpora with language and campaign controls. For an LLM, compare its structured explanations with the existing Qwen3 baseline using evidence citation, action agreement, privacy and latency. Keep reputation verification and enforcement independent of learned scores and explanations.
 
 ## Reproduce
