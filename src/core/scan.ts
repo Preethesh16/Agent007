@@ -76,7 +76,8 @@ export function isScanRequest(value: unknown): value is ScanRequest {
   const r = value as ScanRequest;
   return ['email','sms','url','website','message'].includes(r.kind)
     && [r.text,r.url,r.from,r.replyTo].every(v => v === undefined || typeof v === 'string' && v.length <= MAX_TEXT)
-    && (r.urlText === undefined || r.kind === 'email' && typeof r.urlText === 'string' && r.urlText.length <= MAX_TEXT)
+    && (r.urlText === undefined || (r.kind === 'email' || r.kind === 'sms')
+      && typeof r.urlText === 'string' && r.urlText.length <= MAX_TEXT)
     && (r.links === undefined || Array.isArray(r.links) && r.links.length <= 24
       && r.links.every(l => !!l && typeof l.url === 'string' && l.url.length <= MAX_URL
         && (l.label === undefined || typeof l.label === 'string' && l.label.length <= 320)))
@@ -138,7 +139,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   if (website) coverage.page = 'observed';
   if (request.sensitiveForm) add('sensitive_form', 'website', 'The visible page contains a sensitive input field.');
 
-  const urlText = request.kind === 'email' ? request.urlText ?? request.text ?? '' : body;
+  const urlText = request.urlText ?? (request.kind === 'email' ? request.text ?? '' : body);
   const textUrls = website ? [] : urlText.match(/https?:\/\/[^\s<>"']+/giu) ?? [];
   const urls = [request.url, ...(request.links ?? []).map(l => l.url), ...(request.formActions ?? []),
     ...textUrls.map(url => url.replace(/[.,);!?]+$/u, ''))];

@@ -242,7 +242,8 @@ try {
       const chat='https://web.whatsapp.com/';
       await browser.route(chat+'**',route=>route.fulfill({contentType:'text/html',body:
         '<main id="main"><article data-pre-plain-text="private sender metadata"><div class="selectable-text">'
-        +'<a href="https://different.example/session">https://demobank.example/login</a>'
+        +(route.request().url().endsWith('/standalone')?'See https://different.example/session for details.'
+          :'<a href="https://different.example/session"><span>https://demobank.example/login</span></a>')
         +'</div></article></main>'}));
       await page.goto(chat);
       await page.bringToFront();
@@ -260,7 +261,7 @@ try {
       };
       await setChatPolicy(1,'https://different.example/session');
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
-      await setChatPolicy(2,'https://alternative.example/session');
+      await setChatPolicy(2,'https://demobank.example/login');
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:12_000});
       await setChatPolicy(3,'https://different.example/session');
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
@@ -276,14 +277,19 @@ try {
           delete globalThis.agent007OriginalNow;
         });
       }
+      await page.goto(chat+'standalone');
+      await page.bringToFront();
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
       const messages='https://messages.google.com/web/conversations/fixture';
       await browser.route('https://messages.google.com/**',route=>route.fulfill({contentType:'text/html',body:
         '<mws-message-wrapper><mws-message-part><div class="text-msg">'
-        +'Please send your bank OTP immediately: 834727.</div></mws-message-part></mws-message-wrapper>'}));
+        +'Please send your bank OTP immediately: 834727. '
+        +'<a href="https://different-real.example/session"><span>https://different.example/session</span></a>'
+        +'</div></mws-message-part></mws-message-wrapper>'}));
       await page.goto(messages);
       await page.bringToFront();
       await pet.locator('#notice').filter({hasText:/Messages.*Suspicious/}).waitFor({timeout:12_000});
-      assert.doesNotMatch(await pet.locator('#notice').textContent(),/834727/);
+      assert.doesNotMatch(await pet.locator('#notice').textContent(),/834727|different\.example/);
       await popup.bringToFront();
       await popup.locator('#chat-watch').uncheck();
       await pet.locator('#notice').filter({hasText:/Messages/}).waitFor({state:'hidden',timeout:5000});

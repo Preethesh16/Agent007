@@ -10,7 +10,7 @@ export function captureVisibleChat(){
   const selector=whatsapp?'#main [data-pre-plain-text] .selectable-text'
     :'mws-message-wrapper .text-msg, mws-message-wrapper mws-message-part';
   const elements=document.querySelectorAll<HTMLElement>(selector);
-  const messages:{text:string;links:{url:string;label?:string}[]}[]=[];
+  const messages:{text:string;urlText:string;links:{url:string;label?:string}[]}[]=[];
   for(let i=elements.length-1;i>=0&&i>=elements.length-80&&messages.length<4;i--){
     const element=elements[i];
     if(!element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
@@ -26,15 +26,25 @@ export function captureVisibleChat(){
     const text=element.innerText.trim().slice(0,2048);
     const anchors=element.matches('a[href]')?[element as HTMLAnchorElement]:element.querySelectorAll<HTMLAnchorElement>('a[href]');
     const links:{url:string;label?:string}[]=[];
+    const onScreen=(area:DOMRect)=>area.top<bottom&&area.bottom>top&&area.left<innerWidth&&area.right>0;
     for(const link of anchors){
       if(links.length>=4) break;
-      const area=link.getBoundingClientRect();
-      if(!link.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})||area.top>=bottom||area.bottom<=top||area.left>=innerWidth||area.right<=0
+      if(!link.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})||!onScreen(link.getBoundingClientRect())
         ||!/^https?:\/\//i.test(link.href)||link.href.length>4096) continue;
       links.push({url:link.href,label:link.innerText.trim().slice(0,320)||undefined});
     }
-    if((text||links.length)&&!messages.some(item=>item.text===text&&JSON.stringify(item.links)===JSON.stringify(links)))
-      messages.push({text,links});
+    let urlText='';
+    const nodes=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
+    const range=document.createRange();
+    for(let count=0,node=nodes.nextNode();node&&count<256&&urlText.length<2048;count++,node=nodes.nextNode()){
+      const parent=node.parentElement;
+      if(!parent||parent.closest('a[href],script,style,template,noscript')
+        ||!parent.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      range.selectNodeContents(node);
+      if(Array.from(range.getClientRects()).some(onScreen)) urlText+=(node.nodeValue+'\n').slice(0,2048-urlText.length);
+    }
+    if((text||links.length)&&!messages.some(item=>item.text===text&&item.urlText===urlText
+      &&JSON.stringify(item.links)===JSON.stringify(links))) messages.push({text,urlText,links});
   }
   return {source:whatsapp?'whatsapp' as const:'messages' as const,messages};
 }

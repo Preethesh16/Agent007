@@ -65,7 +65,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
         if(scans.size>=64) scans.delete(scans.values().next().value!);
         scans.add(digest);
         const assessment=await assess({kind:'sms',...message},url=>exactLookup(scope.policy,url,scope.now));
-        if(!['verified_threat','suspicious'].includes(assessment.verdict)&&!message.links.length&&!/https?:\/\//i.test(message.text)) continue;
+        if(!['verified_threat','suspicious'].includes(assessment.verdict)&&!message.links.length&&!/https?:\/\//i.test(message.urlText)) continue;
         if(port!==link||!connected||!(await chrome.storage.local.get('chatWatch')).chatWatch
           ||!await chrome.permissions.contains({origins:chatOrigins})) return;
         const currentTab=await active();
