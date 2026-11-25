@@ -18,6 +18,19 @@ const server = createServer(async (req,res)=>{
     if(modelRequest.includes('fixture-secret-740') || !modelRequest.includes('payment_request')) {
       res.writeHead(400).end();return;
     }
+    const payload=JSON.parse(modelRequest);
+    if(payload.tools) {
+      res.writeHead(200,{'content-type':'application/json'});
+      res.end(JSON.stringify({message:{tool_calls:[{function:{
+        name:'review_email_findings',arguments:{evidenceIds:['E1']},
+      }}]}}));
+      return;
+    }
+    const reviewed=payload.messages.at(-1);
+    if(reviewed?.role!=='tool'||reviewed.tool_name!=='review_email_findings'
+      ||!JSON.parse(reviewed.content)[0]?.interpretation.includes('payment')) {
+      res.writeHead(400).end();return;
+    }
     res.writeHead(200,{'content-type':'application/json'});
     res.end(JSON.stringify({message:{content:JSON.stringify({evidenceIds:['E1'],action:'verify_payment'})}}));
     return;
@@ -199,7 +212,7 @@ try {
       const data=Buffer.concat(output);
       assert.equal(data.readUInt32LE(0),data.length-4);
       assert.deepEqual(JSON.parse(data.subarray(4).toString()),{ok:true,model:{evidenceIds:['E1'],action:'verify_payment'}});
-      console.log('Native messaging smoke passed: framed IPC, redacted model request and allowlisted response.');
+      console.log('Native messaging smoke passed: framed IPC, redacted model request, one read-only tool round and allowlisted response.');
     } finally {if(child.exitCode===null&&child.signalCode===null) child.kill();}
   }
   await browserTest?.();

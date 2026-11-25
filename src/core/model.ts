@@ -13,21 +13,92 @@ export function validateModel(value: unknown, assessment: Assessment): Assessmen
     || action !== assessment.action) return;
   return {evidenceIds, action: assessment.action};
 }
+const reviewSources = ['email','sms','url','website'] as const;
+const reviewName = (source:typeof reviewSources[number])=>'review_'+source+'_findings';
+
+const interpretation:Record<string,string> = {
+  verified_url:'A verified match takes precedence over advisory indicators.',
+  reply_mismatch:'The visible sender and reply destination differ. This can occur in legitimate mail.',
+  account_request:'The text appears to request account verification or credentials.',
+  payment_request:'The text appears to request a payment or change to payment instructions.',
+  sms_delivery_lure:'A delivery problem and a destination occur together. Cross-check the order directly.',
+  sms_account_lure:'An account restriction and a destination occur together. Cross-check the service directly.',
+  sms_payment_lure:'An overdue charge and a destination occur together. Cross-check through the service directly.',
+  brand_mismatch:'The destination differs from the configured organization domains.',
+  brand_domain_lookalike:'A similarity to an organization domain is supporting evidence.',
+  link_label_mismatch:'Displayed link text and the actual destination claim different identities.',
+  form_destination:'The form submits to a different domain, which can occur in legitimate flows.',
+  sensitive_form:'A sensitive field exists. Its value was not inspected.',
+};
+
+async function boundedJson(response:Response, limit:number):Promise<unknown> {
+  if(!response.ok||!response.body) return;
+  const stream=response.body.getReader();
+  const decoder=new TextDecoder();
+  let size=0, text='';
+  try {
+    for (;;) {
+      const chunk=await stream.read();
+      if(chunk.done) break;
+      size+=chunk.value.byteLength;
+      if(size>limit) return;
+      text+=decoder.decode(chunk.value,{stream:true});
+    }
+    return JSON.parse(text+decoder.decode()) as unknown;
+  } catch {return;}
+  finally {void stream.cancel().catch(()=>{});}
+}
+
 export async function explainLocally(assessment: Assessment, fetcher: typeof fetch = fetch, port = 11434) {
-  if (!assessment.evidence.length || !Number.isInteger(port) || port < 1 || port > 65_535) return;
-  const input = modelPreview(assessment);
-  const response = await fetcher('http://127.0.0.1:'+port+'/api/chat', {
-    method: 'POST', headers: {'content-type':'application/json'}, signal: AbortSignal.timeout(4000),
-    body: JSON.stringify({model: 'qwen3:4b', stream: false, think: false,
-      format: {type: 'object', properties: {evidenceIds: {type:'array',items:{type:'string'}},
-        action:{type:'string',enum:[assessment.action]}}, required:['evidenceIds','action']},
-      messages: [{role:'system',content:'Choose the strongest one or two evidence IDs and copy the approved action. Provide structured output only.'},
-        {role:'user',content:JSON.stringify({...input, action: assessment.action})}]}),
-  });
-  if (!response.ok) throw new Error('Local model is unavailable.');
-  const result = await response.json() as {message?: {content?: string}};
-  try { return validateModel(JSON.parse(result.message?.content ?? ''), assessment); }
-  catch { return; }
+  const coded=codedAssessment(assessment);
+  if(!coded?.evidence.length||!Number.isInteger(port)||port<1||port>65_535) return;
+  const sources=reviewSources.filter(source=>coded.evidence.some(item=>item.source===source));
+  const tools=sources.map(source=>({type:'function',function:{name:reviewName(source),
+    description:'Review up to two '+source+' observations already recorded in this scan.',
+    parameters:{type:'object',required:['evidenceIds'],additionalProperties:false,
+      properties:{evidenceIds:{type:'array',minItems:1,maxItems:2,items:{type:'string'}}}}}}));
+  const format={type:'object',additionalProperties:false,properties:{
+    evidenceIds:{type:'array',minItems:1,maxItems:2,items:{type:'string'}},
+    action:{type:'string',enum:[coded.action]}},required:['evidenceIds','action']};
+  const messages:unknown[]=[
+    {role:'system',content:'Choose the strongest one or two evidence IDs. Copy the approved action exactly. Return a JSON object with evidenceIds and action, or ask once to review existing observations.'},
+    {role:'user',content:JSON.stringify({...modelPreview(coded),action:coded.action})},
+  ];
+  const signal=AbortSignal.timeout(4000);
+  const ask=async(extra:object)=>{
+    const reply=await fetcher('http://127.0.0.1:'+port+'/api/chat',{
+      method:'POST',headers:{'content-type':'application/json'},signal,redirect:'error',
+      body:JSON.stringify({model:'qwen3:4b',stream:false,think:false,messages,...extra}),
+    });
+    const parsed=await boundedJson(reply,16_384) as {message?:{content?:unknown;tool_calls?:unknown}}|undefined;
+    return parsed?.message;
+  };
+  const finalize=(message:Awaited<ReturnType<typeof ask>>)=>{
+    if(typeof message?.content!=='string'
+      ||message.tool_calls!==undefined&&(!Array.isArray(message.tool_calls)||message.tool_calls.length)) return;
+    try {return validateModel(JSON.parse(message.content),coded);}
+    catch {return;}
+  };
+  const first=await ask(tools.length?{tools}:{format});
+  if(!first) return;
+  if(first.tool_calls===undefined||Array.isArray(first.tool_calls)&&!first.tool_calls.length) return finalize(first);
+
+  if(!Array.isArray(first.tool_calls)||first.tool_calls.length!==1) return;
+  const requested=first.tool_calls[0]?.function;
+  const source=sources.find(kind=>reviewName(kind)===requested?.name);
+  const args=requested?.arguments;
+  const selected=validateModel({evidenceIds:args?.evidenceIds,action:coded.action},coded);
+  if(!source||!selected||!args||Object.keys(args).length!==1) return;
+  const findings=coded.evidence.filter(item=>selected.evidenceIds.includes(item.id)&&item.source===source);
+  if(findings.length!==selected.evidenceIds.length) return;
+  messages.push(
+    {role:'assistant',content:'',tool_calls:[{type:'function',
+      function:{index:0,name:reviewName(source),arguments:{evidenceIds:selected.evidenceIds}}}]},
+    {role:'tool',tool_name:reviewName(source),content:JSON.stringify(findings.map(({id,code})=>({
+      id,code,interpretation:Object.hasOwn(interpretation,code)?interpretation[code]:'Supporting observation from the local detector.',
+    })))},
+  );
+  return finalize(await ask({format}));
 }
 
 export function cloudEndpoint(value: string | undefined) {
@@ -44,22 +115,7 @@ export async function explainInCloud(endpoint: string, assessment: Assessment, f
     method: 'POST', headers: {'content-type':'application/json'}, signal: AbortSignal.timeout(4000),
     redirect: 'error', body: JSON.stringify({...modelPreview(assessment),action:assessment.action}),
   });
-  if (!response.ok || !response.body) return;
-  const stream = response.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = '';
-  try {
-    for (;;) {
-      const chunk = await stream.read();
-      if (chunk.done) break;
-      size += chunk.value.byteLength;
-      if (size > 4096) return;
-      text += decoder.decode(chunk.value,{stream:true});
-    }
-    return validateModel(JSON.parse(text + decoder.decode()),assessment);
-  } catch { return; }
-  finally { await stream.cancel().catch(()=>{}); }
+  return validateModel(await boundedJson(response,4096),assessment);
 }
 
 const verdicts = new Set(['verified_threat','suspicious','no_clear_indicators','unable_to_assess']);

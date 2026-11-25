@@ -191,3 +191,65 @@ test('SMS lure combinations warn without converting inferred links into verified
   const verified=await assess({kind:'sms',text:cases[1][0]},()=>({state:'observed',match:true}));
   assert.equal(verified.verdict,'verified_threat');
 });
+
+test('local reasoning can review two coded findings in one tool round without leaking their details',async()=>{
+  const result=await assess({kind:'email',from:'buyer@local.example',replyTo:'outside@elsewhere.example',
+    text:'Update bank account details and verify immediately: https://secret.example/login'});
+  const payment=result.evidence.find(e=>e.code==='payment_request')!;
+  const mismatch=result.evidence.find(e=>e.code==='reply_mismatch')!;
+  let calls=0;
+  let deadline:AbortSignal|null|undefined;
+  const explanation=await explainLocally(result,async (url,request)=>{
+    calls++;
+    assert.equal(url,'http://127.0.0.1:11434/api/chat');
+    assert.equal(request?.redirect,'error');
+    const body=String(request?.body);
+    assert.doesNotMatch(body,/buyer@|elsewhere\.example|secret\.example|do not validate/i);
+    const payload=JSON.parse(body);
+    if(calls===1){
+      deadline=request?.signal;
+      assert.ok(payload.tools.some((tool:{function:{name:string}})=>tool.function.name==='review_email_findings'));
+      return Response.json({message:{content:'Do not validate further.',
+        tool_calls:[{function:{name:'review_email_findings',arguments:{evidenceIds:[payment.id,mismatch.id]}}}]}});
+    }
+    assert.equal(request?.signal,deadline);
+    assert.equal(payload.tools,undefined);
+    assert.ok(payload.format);
+    const findings=JSON.parse(payload.messages.at(-1).content);
+    assert.deepEqual(findings.map((finding:{id:string})=>finding.id),[payment.id,mismatch.id]);
+    assert.match(findings[1].interpretation,/can occur in legitimate mail/);
+    return Response.json({message:{content:JSON.stringify({evidenceIds:[mismatch.id,payment.id],action:result.action})}});
+  });
+  assert.equal(calls,2);
+  assert.deepEqual(explanation,{evidenceIds:[mismatch.id,payment.id],action:result.action});
+});
+
+test('local reasoning rejects unauthorized tools, cross-detector IDs, oversized replies and further tool calls',async()=>{
+  const result=await assess({kind:'sms',text:'Your Demo Bank account is locked. https://unrelated.example/status'});
+  const sms=result.evidence.find(e=>e.source==='sms')!;
+  const url=result.evidence.find(e=>e.source==='url')!;
+  const call=(name:string,evidenceIds:string[])=>({function:{name,arguments:{evidenceIds}}});
+  for(const requested of [
+    [call('open_url',[url.id])],
+    [call('review_sms_findings',[url.id])],
+    [call('review_sms_findings',['E99'])],
+    [call('review_sms_findings',[sms.id]),call('review_url_findings',[url.id])],
+  ]){
+    let requests=0;
+    const reply=await explainLocally(result,async()=>{
+      requests++;
+      return Response.json({message:{tool_calls:requested}});
+    });
+    assert.equal(reply,undefined);
+    assert.equal(requests,1);
+  }
+  assert.equal(await explainLocally(result,async()=>new Response('x'.repeat(16385))),undefined);
+  let requests=0;
+  const tool=call('review_sms_findings',[sms.id]);
+  const output=await explainLocally(result,async()=>{
+    requests++;
+    return Response.json({message:{content:JSON.stringify({evidenceIds:[sms.id],action:result.action}),tool_calls:[tool]}});
+  });
+  assert.equal(output,undefined);
+  assert.equal(requests,2);
+});
