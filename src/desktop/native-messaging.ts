@@ -30,7 +30,7 @@ export function connectNativeHost(onClose: () => void, userData?:string) {
             companion=await connectCompanion(userData,send);
             return;
           }
-          if(companion&&(message?.type==='notice'||message?.type==='chat-clear'||message?.type==='page-result')){
+          if(companion&&(message?.type==='notice'||message?.type==='page-result')){
             companion.send(message);
             return;
           }

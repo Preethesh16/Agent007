@@ -20,7 +20,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   };
   const clearChat=()=>{
     resetChat();
-    try {if(connected) port?.postMessage({type:'chat-clear'});}
+    try {if(connected) port?.postMessage({type:'notice',report:null});}
     catch {disconnect();}
   };
   const disconnect=()=>{

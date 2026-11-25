@@ -53,7 +53,8 @@ export function serveCompanion(userData:string,notice:(report:CompanionNotice|nu
         return;
       }
       if(browser!==socket) return;
-      if(message.type==='chat-clear'){notice(null);return;}
+      // Older native hosts can forward the notice envelope unchanged.
+      if(message.type==='notice'&&message.report===null){notice(null);return;}
       const report=readCompanionNotice(message.report);
       if(message.type==='notice'&&report&&(report.source==='whatsapp'||report.source==='messages')) notice(report);
       if(message.type==='page-result'&&request&&message.id===request.id) {
