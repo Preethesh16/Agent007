@@ -1,5 +1,6 @@
 import { getDomain } from 'tldts';
 import { smsSignal } from './sms-model';
+import { smsLureEvidence } from './sms-evidence';
 
 export const MAX_TEXT = 16_384;
 export const MAX_TARGETS = 8;
@@ -141,6 +142,9 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   coverage.destinations = targets.size > MAX_TARGETS || urls.some(u => u && !parseTarget(u))
     ? 'unavailable' : limited.length ? 'observed' : 'unavailable';
   const primary = parseTarget(request.url ?? '') ?? limited[0];
+  const smsLures = request.kind==='sms' ? smsLureEvidence(body, limited.length>0,
+    !!brand && targets.size>0 && [...targets.values()].every(target=>brand.domains.includes(target.domain))) : [];
+  for(const clue of smsLures) add(clue.code,'sms',clue.detail);
   let brandMismatch = false;
   let labelMismatch = false;
   let externalForm = false;
@@ -184,7 +188,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   const finding = (account && (brandMismatch || mismatch || labelMismatch || pressure))
     || (payment && (mismatch || brandMismatch || labelMismatch || pressure))
     || install && (pressure || brandMismatch)
-    || change || smsModel && (account || payment || install)
+    || smsLures.length>0 || change || smsModel && (account || payment || install)
     || corroboratedLookalike || labelMismatch || Boolean(request.sensitiveForm && (brandMismatch || externalForm));
   const insufficient = !body && !primary && !request.sensitiveForm
     || request.kind === 'url' && !primary

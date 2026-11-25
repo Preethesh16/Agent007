@@ -163,3 +163,31 @@ test('unlisted lookalike URLs require a corroborating signal and remain advisory
   assert.equal(bare.verdict,'no_clear_indicators');
   assert.ok(bare.evidence.some(item=>item.code==='brand_domain_lookalike'));
 });
+
+test('SMS lure combinations warn without converting inferred links into verified matches',async()=>{
+  const cases = [
+    ['We could not deliver your parcel due to an incomplete address. carrier.example/update', 'sms_delivery_lure'],
+    ['Your Demo Bank card has a restriction and was locked. Details: https://unrelated.example/status', 'sms_account_lure'],
+    ['Unpaid parking fee is past due. See https://municipal-portal.example/notice', 'sms_payment_lure'],
+  ];
+  for(const [text,code] of cases){
+    const result=await assess({kind:'sms',text},noMatch);
+    assert.equal(result.verdict,'suspicious');
+    assert.ok(result.evidence.some(item=>item.code===code));
+  }
+  const lookups:string[]=[];
+  const inferred=await assess({kind:'sms',text:cases[0][0]},url=>{
+    lookups.push(url);
+    return {state:'observed',match:true};
+  });
+  assert.equal(inferred.verdict,'suspicious');
+  assert.deepEqual(lookups,[]);
+  for(const text of [
+    'Your package is out for delivery. Track it here: https://carrier.example/track',
+    'We missed you at delivery. Please collect from the desk tomorrow.',
+    'Demo Bank security alert: your card is locked. Check https://demobank.example/status',
+    'Contact our help desk at staff@carrier.example for parcel address questions.',
+  ]) assert.equal((await assess({kind:'sms',text},noMatch)).verdict,'no_clear_indicators',text);
+  const verified=await assess({kind:'sms',text:cases[1][0]},()=>({state:'observed',match:true}));
+  assert.equal(verified.verdict,'verified_threat');
+});

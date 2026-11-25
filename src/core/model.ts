@@ -65,7 +65,7 @@ export async function explainInCloud(endpoint: string, assessment: Assessment, f
 const verdicts = new Set(['verified_threat','suspicious','no_clear_indicators','unable_to_assess']);
 const actions = new Set(['verify_independently','verify_payment','avoid_destination','review_coverage']);
 const sourceKinds = new Set(['email','sms','website','url','message']);
-const reasons = new Set(['verified_url','account_request','payment_request','sms_text_model','app_request','urgency',
+const reasons = new Set(['verified_url','account_request','payment_request','sms_text_model','sms_delivery_lure','sms_account_lure','sms_payment_lure','app_request','urgency',
   'claimed_brand','reply_mismatch','attachments','attachment_qr','sensitive_form','brand_domain_lookalike','url_sensitive_route','brand_mismatch','link_label_mismatch','form_destination']);
 
 export function codedAssessment(value: unknown): Assessment | undefined {
