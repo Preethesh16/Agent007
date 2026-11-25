@@ -2,29 +2,51 @@ import { modelPreview } from '../core/model';
 import type { Assessment } from '../core/scan';
 import { byId, content, kind, render, task } from '../ui/render';
 type State={enabled:boolean;policy:boolean;active:number};
+let scanGeneration=0;
 async function request<T>(message:unknown):Promise<T>{
   const reply=await chrome.runtime.sendMessage(message);
   if(!reply?.ok) throw new Error(reply?.error??'Extension worker unavailable.');
   return reply.result as T;
 }
-function showResult(result:Assessment) {
+function showResult(result:Assessment,generation:number) {
+  if(generation!==scanGeneration) return;
   render(result);
   if(!result.evidence.length) return;
   const button=document.createElement('button');
   button.type='button';button.className='secondary';button.textContent='Explain with desktop model';
-  button.addEventListener('click',()=>{
-    const permission=chrome.permissions.request({permissions:['nativeMessaging']});
-    void task(button,async()=>{
-      if(!(await permission)) throw new Error('Desktop model permission was declined.');
-      try {
-        const model=await request<NonNullable<Assessment['model']>>({
-          type:'explain',assessment:{...modelPreview(result),action:result.action},
-        });
-        if(button.isConnected) render({...result,model});
-      } catch { throw new Error('Desktop model unavailable. The local result is still shown.'); }
-    });
+  const status=document.createElement('p');
+  status.className='hint';
+  status.setAttribute('role','status');
+  const review=document.createElement('div');
+  review.id='desktop-model-review';
+  button.addEventListener('click',async()=>{
+    if(generation!==scanGeneration) return;
+    button.disabled=true;
+    status.textContent='Reviewing evidence with the desktop model…';
+    try {
+      const permission=await chrome.permissions.request({permissions:['nativeMessaging']}).catch(()=>undefined);
+      if(generation!==scanGeneration) return;
+      if(!permission){
+        status.textContent=permission===false?'Desktop model permission was declined.':'Desktop model permission could not be checked.';
+        return;
+      }
+      const model=await request<NonNullable<Assessment['model']>>({
+        type:'explain',assessment:{...modelPreview(result),action:result.action},
+      });
+      if(generation===scanGeneration) render({...result,model});
+    } catch {
+      if(generation===scanGeneration) status.textContent='Desktop model unavailable. Showing the detector’s findings.';
+    } finally {
+      button.disabled=false;
+    }
   });
-  byId('result').append(button);
+  review.append(button,status);
+  byId('result').append(review);
+}
+async function scan(message:unknown){
+  const generation=++scanGeneration;
+  document.getElementById('desktop-model-review')?.remove();
+  showResult(await request<Assessment>(message),generation);
 }
 async function showStatus(){
   const s=await request<State>({type:'status'});
@@ -38,11 +60,11 @@ byId('scan-form').addEventListener('submit',event=>{
   event.preventDefault();
   void task(byId('scan'),async()=>{
     const type=kind();
-    showResult(await request<Assessment>({type:'scan',request:type==='url'?{kind:type,url:content()}:{kind:type,text:content()}}));
+    await scan({type:'scan',request:type==='url'?{kind:type,url:content()}:{kind:type,text:content()}});
   });
 });
 for(const [control,type] of [['page','page'],['webmail','email']]) byId(control).addEventListener('click',()=>
-  void task(byId(control),async()=>showResult(await request<Assessment>({type}))));
+  void task(byId(control),()=>scan({type})));
 byId('background').addEventListener('change',()=>{
   const input=byId<HTMLInputElement>('background');
   const enabled=input.checked;
@@ -64,6 +86,8 @@ byId('policy-file').addEventListener('change',()=>void task(byId('policy'),async
 }));
 document.body.style.minWidth='390px';
 void task(byId('policy'),async()=>{
+  const generation=scanGeneration;
   await showStatus();
-  const latest=await request<Assessment|undefined>({type:'latest'}); if(latest) showResult(latest);
+  const latest=await request<Assessment|undefined>({type:'latest'});
+  if(latest) showResult(latest,generation);
 });

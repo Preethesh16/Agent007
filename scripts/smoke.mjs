@@ -39,7 +39,10 @@ const server = createServer(async (req,res)=>{
     if(pending){
       heldReview=undefined;
       pending.arrived();
-      await pending.release;
+      if(await pending.release==='unavailable'){
+        res.writeHead(503).end();
+        return;
+      }
     }
     res.writeHead(200,{'content-type':'application/json'});
     res.end(JSON.stringify({message:{content:JSON.stringify({evidenceIds:[finding.id],action:'verify_payment'})}}));
@@ -141,6 +144,21 @@ try {
       assert.equal(await popup.locator('#result > ul > li').count(),1);
       assert.match(await popup.locator('#result > ul > li').textContent(),/new payment instructions/);
       await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
+      const obsolete=holdModelReply();
+      try {
+        await popup.locator('#scan').click();
+        await explain.click();
+        await obsolete.received();
+        await popup.getByText('Reviewing evidence with the desktop model…').waitFor();
+        await popup.locator('#text').fill('See you tomorrow.');
+        await popup.locator('#scan').click();
+        const cleared=popup.getByRole('heading',{name:'No clear indicators in available evidence'});
+        await cleared.waitFor();
+        obsolete.release('unavailable');
+        await new Promise(done=>setTimeout(done,200));
+        assert.equal(await cleared.isVisible(),true);
+        assert.equal(await popup.locator('#status').textContent(),'');
+      } finally {obsolete.release();heldReview=undefined;}
       console.log('Browser native messaging passed: registered packaged host, coded evidence and preserved verdict.');
     }
     await popup.locator('#policy-file').setInputFiles(fixturePath);
