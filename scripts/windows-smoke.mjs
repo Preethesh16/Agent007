@@ -17,7 +17,7 @@ const expiresAt=Date.now()+12_000;
 const raw=Buffer.from(JSON.stringify({version:1,expiresAt:expiresAt+20_000,
   rules:[{kind:'ip',target:'127.0.0.2',expiresAt,source:'isolated Windows test endpoint'}]}));
 await writeFile(path,JSON.stringify({payload:raw.toString('base64'),signature:sign(null,raw,privateKey).toString('base64')}));
-const server=createServer((_request,response)=>response.end('fixture'));
+const server=createServer((_request,response)=>{response.setHeader('Connection','close');response.end('fixture');});
 server.listen(0,'0.0.0.0');
 await once(server,'listening');
 const port=server.address().port;

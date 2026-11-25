@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { lstat, readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { clearLinuxRules, linuxRules } from '../core/linux-policy';
@@ -9,12 +10,19 @@ const [mode,file] = process.argv.slice(2);
 const key = process.env.AGENT007_POLICY_KEY ?? '';
 const live = mode === '--watch' || mode === '--pause';
 const nft = existsSync('/usr/sbin/nft') ? '/usr/sbin/nft' : '/usr/bin/nft';
-const command = (args: string[], input?: string) => {
-  const result = spawnSync(nft,args,{input,encoding:'utf8',timeout:3000,env:{PATH:'/usr/bin:/bin'}});
+const command = (args: string[]) => {
+  const result = spawnSync(nft,args,{encoding:'utf8',timeout:3000,env:{PATH:'/usr/bin:/bin'}});
   if (result.status !== 0) throw new Error('nftables command failed: '+(result.stderr?.split('\n')[0] || result.error?.message || result.status));
   return result.stdout;
 };
-const run = (rules: string) => command(['-f','-'],rules);
+const run = (rules: string) => {
+  const directory=mkdtempSync('/tmp/agent007-nft-');
+  try {
+    const file=join(directory,'transaction.nft');
+    writeFileSync(file,rules,{mode:0o600});
+    command(['-f',file]);
+  } finally {rmSync(directory,{recursive:true,force:true});}
+};
 const hasTable = () => {
   const {nftables} = JSON.parse(command(['-j','list','tables'])) as
     {nftables:{table?:{family:string;name:string}}[]};
