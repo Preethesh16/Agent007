@@ -281,9 +281,16 @@ try {
       assert.doesNotMatch(await pet.locator('#notice').textContent(),/834727/);
       await popup.bringToFront();
       await popup.locator('#chat-watch').uncheck();
+      await pet.locator('#notice').filter({hasText:/Messages/}).waitFor({state:'hidden',timeout:5000});
+      await popup.locator('#chat-watch').check();
+      await page.bringToFront();
+      await pet.locator('#notice').filter({hasText:/Messages.*Suspicious/}).waitFor({timeout:12_000});
+      await popup.bringToFront();
       await popup.locator('#connect-companion').uncheck();
+      await pet.locator('#notice').filter({hasText:/Messages/}).waitFor({state:'hidden',timeout:5000});
+      await popup.locator('#chat-watch').uncheck();
       await page.close();
-      console.log('Desktop companion smoke passed: current page, live chat policy updates and expiry, and coded-only delivery.');
+      console.log('Desktop companion smoke passed: current page, chat policy updates and expiry, coded-only delivery, and clearing on pause or disconnect.');
     }
     const loadBrowserPolicy=version=>{
       const snapshot=Buffer.from(JSON.stringify({...JSON.parse(raw.toString()),version}));

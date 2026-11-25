@@ -26,7 +26,7 @@ function socketMessages(socket:Socket,onMessage:(message:Record<string,unknown>)
 const send=(socket:Socket,message:unknown)=>socket.write(JSON.stringify(message)+'\n');
 const endpoint=(userData:string)=>join(userData,'companion-endpoint.json');
 
-export function serveCompanion(userData:string,notice:(report:CompanionNotice)=>void){
+export function serveCompanion(userData:string,notice:(report:CompanionNotice|null)=>void){
   const token=randomUUID();
   let browser:Socket|undefined;
   let request:{id:string;done:(report?:CompanionNotice)=>void}|undefined;
@@ -40,18 +40,20 @@ export function serveCompanion(userData:string,notice:(report:CompanionNotice)=>
       clients.delete(socket);clearTimeout(authenticate);
       if(browser!==socket) return;
       browser=undefined;request?.done();
+      notice(null);
     });
     socketMessages(socket,message=>{
       if(!active){
         if(message.token!==token){socket.destroy();return;}
         clearTimeout(authenticate);
-        browser?.destroy();
+        if(browser){browser.destroy();request?.done();notice(null);}
         browser=socket;
         active=true;
         send(socket,{type:'companion-ready'});
         return;
       }
       if(browser!==socket) return;
+      if(message.type==='chat-clear'){notice(null);return;}
       const report=readCompanionNotice(message.report);
       if(message.type==='notice'&&report&&(report.source==='whatsapp'||report.source==='messages')) notice(report);
       if(message.type==='page-result'&&request&&message.id===request.id) {

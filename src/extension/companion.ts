@@ -12,12 +12,22 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   let busy=false;
   let lastDocument='';
   let lastPolicy='';
+  let chatGeneration=0;
   const scans=new Set<string>();
+  const resetChat=()=>{
+    chatGeneration++;
+    lastDocument='';lastPolicy='';scans.clear();
+  };
+  const clearChat=()=>{
+    resetChat();
+    try {if(connected) port?.postMessage({type:'chat-clear'});}
+    catch {disconnect();}
+  };
   const disconnect=()=>{
     connected=false;
     clearInterval(timer);
     const previous=port;port=undefined;previous?.disconnect();
-    lastDocument='';lastPolicy='';scans.clear();
+    resetChat();
   };
   async function active(){
     const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true});
@@ -33,6 +43,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   async function watch(link:chrome.runtime.Port){
     if(busy||port!==link||!connected) return;
     busy=true;
+    const generation=chatGeneration;
     try {
       const {chatWatch}=await chrome.storage.local.get('chatWatch');
       if(chatWatch!==true||!await chrome.permissions.contains({origins:chatOrigins})) return;
@@ -43,11 +54,13 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
       const snapshot=execution?.result;
       if(!snapshot||port!==link||!connected) return;
       const scope=await chatPolicy();
+      if(generation!==chatGeneration) return;
       if(lastDocument!==execution.documentId||lastPolicy!==scope.scope){
         lastDocument=execution.documentId;lastPolicy=scope.scope;scans.clear();
       }
       for(const message of snapshot.messages){
         const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(message))))).join(',');
+        if(generation!==chatGeneration) return;
         if(scans.has(digest)) continue;
         if(scans.size>=64) scans.delete(scans.values().next().value!);
         scans.add(digest);
@@ -57,7 +70,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
           ||!await chrome.permissions.contains({origins:chatOrigins})) return;
         const currentTab=await active();
         if(currentTab?.id!==tab.id||currentTab.url!==tab.url||(await chatPolicy()).scope!==scope.scope
-          ||port!==link||!connected) return;
+          ||port!==link||!connected||generation!==chatGeneration) return;
         link.postMessage({type:'notice',report:companionNotice(assessment,snapshot.source)});
         break;
       }
@@ -103,6 +116,8 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name==='agent007-companion') void restore().catch(()=>{});});
   chrome.permissions.onRemoved.addListener(change=>{
     if(change.permissions?.includes('nativeMessaging')) disconnect();
+    if(change.origins?.length) void chrome.permissions.contains({origins:chatOrigins})
+      .then(allowed=>{if(!allowed) clearChat();}).catch(()=>clearChat());
   });
   void chrome.alarms.get('agent007-companion').then(alarm=>{
     if(!alarm) return chrome.alarms.create('agent007-companion',{periodInMinutes:.5});
@@ -121,8 +136,11 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
     chat:async(enabled:boolean)=>{
       if(enabled&&!await chrome.permissions.contains({origins:chatOrigins})) throw new Error('Chat site permission is required.');
       await chrome.storage.local.set({chatWatch:enabled});
-      scans.clear();
-      if(enabled&&port) void watch(port);
+      if(!enabled) clearChat();
+      else {
+        resetChat();
+        if(port) void watch(port);
+      }
     },
   };
 }

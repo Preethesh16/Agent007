@@ -5,7 +5,7 @@ import {watchWindow} from './window-watch-view';
 const api=(window as unknown as {companion:{
   toggle:(open:boolean)=>Promise<void>; settings:()=>Promise<void>;
   scan:(request:ScanRequest)=>Promise<Assessment>; email:(bytes:ArrayBuffer)=>Promise<Assessment>;
-  current:()=>Promise<CompanionNotice>; onNotice:(listen:(notice:CompanionNotice)=>void)=>void;
+  current:()=>Promise<CompanionNotice>; onNotice:(listen:(notice:CompanionNotice|null)=>void)=>void;
   windows:()=>Promise<{id:string;name:string}[]>; select:(id:string)=>Promise<void>;
   frame:(bytes:ArrayBuffer)=>Promise<CompanionNotice|undefined>; stop:()=>Promise<void>;
   onWindowEnd:(listen:()=>void)=>void;
@@ -18,6 +18,7 @@ const result=document.querySelector('#result') as HTMLElement;
 const notice=document.querySelector('#notice') as HTMLElement;
 let generation=0;
 let alertExpiry:ReturnType<typeof setTimeout>|undefined;
+let noticeSource:CompanionNotice['source']|undefined;
 
 async function expand(open:boolean) {
   await api.toggle(open);
@@ -73,11 +74,20 @@ document.addEventListener('drop',event=>void (async()=>{
   } else if(text) { sample.value=text;await scan(text); }
 })());
 function showNotice(report:CompanionNotice){
+  noticeSource=report.source;
   notice.textContent=(report.source==='whatsapp'?'WhatsApp':report.source==='messages'?'Messages':report.source==='window'?'App window':'Browser')
     +' · '+verdicts[report.verdict]+(report.reason?'\n'+report.reason:'')+'\n'+actions[report.action];
   indicator.hidden=!panel.hidden||!['verified_threat','suspicious'].includes(report.verdict);
   clearTimeout(alertExpiry);
-  alertExpiry=setTimeout(()=>{notice.textContent='';indicator.hidden=true;},45_000);
+  alertExpiry=setTimeout(clearNotice,45_000);
 }
-api.onNotice(showNotice);
+function clearNotice(){
+  clearTimeout(alertExpiry);
+  noticeSource=undefined;
+  notice.textContent='';indicator.hidden=true;
+}
+api.onNotice(report=>{
+  if(report) showNotice(report);
+  else if(noticeSource==='whatsapp'||noticeSource==='messages') clearNotice();
+});
 watchWindow(api,showNotice);
