@@ -276,7 +276,7 @@ try {
         +'</div></article></main>'}));
       await page.goto(chat);
       await page.bringToFront();
-      const chatExpiry=Date.now()+70_000;
+      const chatExpiry=Math.min(expiresAt,Date.now()+110_000);
       const setChatPolicy=async(version,target)=>{
         const chatRaw=Buffer.from(JSON.stringify({version,expiresAt,rules:[{
           kind:'url',target,expiresAt:chatExpiry,source:'controlled chat fixture',
@@ -322,6 +322,14 @@ try {
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
       // WhatsApp can replace the chat contents while keeping the document and URL.
       await page.locator('.selectable-text').evaluate(element=>{
+        element.innerHTML='<span>https://different.example/session</span><b>/different</b>';
+      });
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*No clear indicators/}).waitFor({timeout:8000});
+      await page.locator('.selectable-text').evaluate(element=>{
+        element.innerHTML='<span>https://different.example/sess</span><b>ion</b><br>Details';
+      });
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:8000});
+      await page.locator('.selectable-text').evaluate(element=>{
         const prefix='https://different.example/session';
         element.textContent='x'.repeat(2048-prefix.length-1)+' '+prefix+'/actual';
       });
@@ -345,6 +353,16 @@ try {
       await page.bringToFront();
       await pet.locator('#notice').filter({hasText:/Messages.*Suspicious/}).waitFor({timeout:12_000});
       assert.doesNotMatch(await pet.locator('#notice').textContent(),/834727|different\.example/);
+      await page.locator('.text-msg').evaluate(element=>{
+        element.innerHTML='<span>https://different.example/sess</span><b>ion</b><br>Details';
+      });
+      await pet.locator('#notice').filter({hasText:/Messages.*Verified threat/}).waitFor({timeout:8000});
+      await page.locator('.text-msg').evaluate(element=>{
+        element.innerHTML='<span>https://different.example/session</span><b>/different</b>';
+      });
+      await pet.locator('#notice').filter({hasText:/Messages.*No clear indicators/}).waitFor({timeout:8000});
+      await page.reload();
+      await pet.locator('#notice').filter({hasText:/Messages.*Suspicious/}).waitFor({timeout:12_000});
       await popup.bringToFront();
       await setAdvisories(false);
       await pet.locator('#notice').filter({hasText:/Messages/}).waitFor({state:'hidden',timeout:5000});

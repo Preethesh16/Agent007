@@ -23,6 +23,8 @@ Enable **Watch visible WhatsApp and Messages chats** separately to check rendere
 
 The next chat check clears the companion notice if the source message is no longer visible or the active tab has changed to an unsupported page. If several visible messages are eligible, the companion shows the strongest finding.
 
+Plain URLs split across adjacent inline elements are checked as one destination. A partial URL cut off by the chat capture limit cannot become a verified match.
+
 ### Visible desktop messages on Linux
 
 With Tesseract and its English language data installed, use **Watch an app window**, select a window, then choose **Start**. Install the Kannada or Hindi Tesseract language data to make **Kannada + English** or **Hindi + English** available in **Text language**. Both options retain English recognition for mixed-script messages and links. Agent007 extracts visible text locally, keeps frames in memory, and rechecks the active signed rules on subsequent frames. The green indicator shows when capture is enabled. **Stop window checks** ends capture and clears its alert. Small text and URLs can be misread. The browser integration reads rendered text directly when a supported web chat is available. [Tesseract language data](https://tesseract-ocr.github.io/tessdoc/Data-Files.html)

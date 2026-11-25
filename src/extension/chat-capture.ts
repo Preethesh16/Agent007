@@ -34,23 +34,44 @@ export function captureVisibleChat(){
       links.push({url:link.href,label:link.innerText.trim().slice(0,320)||undefined});
     }
     let urlText='';
-    const nodes=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
+    const nodes=document.createTreeWalker(element,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
     const range=document.createRange();
-    for(let count=0,node=nodes.nextNode();node&&count<256&&urlText.length<2048;count++,node=nodes.nextNode()){
+    let previousBlock:Element|undefined;
+    let incomplete=false;
+    let count=0;
+    const boundary=()=>{if(urlText&&!/\s$/u.test(urlText)) urlText+='\n';};
+    const dropLastToken=()=>{
+      let end=urlText.length;
+      while(end>0&&/[^\s<>"]/u.test(urlText[end-1])) end--;
+      urlText=urlText.slice(0,end);
+    };
+    for(let node=nodes.nextNode();node;node=nodes.nextNode()){
+      if(++count>256){incomplete=true;break;}
+      if(node instanceof Element){
+        if(node.matches('br,a[href]')&&node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
+          &&onScreen(node.getBoundingClientRect())) boundary();
+        continue;
+      }
       const parent=node.parentElement;
       if(!parent||parent.closest('a[href],script,style,template,noscript')
         ||!parent.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      let block=parent;
+      while(block!==element&&block.parentElement){
+        const display=getComputedStyle(block).display;
+        if(!display.startsWith('inline')&&display!=='contents') break;
+        block=block.parentElement;
+      }
+      if(previousBlock&&previousBlock!==block) boundary();
+      previousBlock=block;
       range.selectNodeContents(node);
-      if(!Array.from(range.getClientRects()).some(onScreen)) continue;
+      if(!Array.from(range.getClientRects()).some(onScreen)){dropLastToken();boundary();continue;}
       const value=node.nodeValue??'';
-      const remaining=2048-urlText.length;
-      if(value.length<=remaining){urlText+=(value+'\n').slice(0,remaining);continue;}
-      // Reputation checks require a complete URL token.
-      let end=remaining;
-      if(/[^\s<>"]/u.test(value[end])) while(end>0&&/[^\s<>"]/u.test(value[end-1])) end--;
-      urlText+=value.slice(0,end);
-      break;
+      urlText+=value.slice(0,2049-urlText.length);
+      if(urlText.length>2048) break;
     }
+    const following=urlText[2048];
+    urlText=urlText.slice(0,2048);
+    if(incomplete||following&&/[^\s<>"]/u.test(following)) dropLastToken();
     if((text||links.length)&&!messages.some(item=>item.text===text&&item.urlText===urlText
       &&JSON.stringify(item.links)===JSON.stringify(links))) messages.push({text,urlText,links});
   }
