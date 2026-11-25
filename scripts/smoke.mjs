@@ -164,6 +164,13 @@ try {
     }
     await popup.locator('#policy-file').setInputFiles(fixturePath);
     await popup.getByText(/signed policy loaded/).waitFor();
+    const nextRaw=Buffer.from(JSON.stringify({...JSON.parse(raw.toString()),version:2}));
+    const nextEnvelope={payload:nextRaw.toString('base64'),signature:sign(null,nextRaw,privateKey).toString('base64')};
+    const competing=await popup.evaluate(async value=>Promise.all([
+      chrome.runtime.sendMessage({type:'policy',value}),chrome.runtime.sendMessage({type:'policy',value}),
+    ]),nextEnvelope);
+    assert.equal(competing.filter(reply=>reply.ok).length,1);
+    assert.match(competing.find(reply=>!reply.ok).error,/not newer/);
     await popup.locator('#background').check();
     await popup.getByText(/1 verified URL rule/).waitFor();
     const target=await browser.newPage();
@@ -194,7 +201,30 @@ try {
     await popup.getByText(/1 verified URL rule/).waitFor();
     await target.goto(url);
     await target.getByRole('heading',{name:'Agent007 blocked navigation'}).waitFor();
-    assert.equal(target.url(),'chrome-extension://'+id+'/blocked.html');
+    assert.match(target.url(),new RegExp('^chrome-extension://'+id+'/blocked\\.html#[a-f0-9-]+$'));
+    await popup.bringToFront();
+    await popup.locator('#background').uncheck();
+    await target.getByRole('heading',{name:'No active Agent007 block'}).waitFor();
+    await popup.locator('#background').check();
+    await target.getByRole('heading',{name:'Agent007 blocked navigation'}).waitFor();
+    const forged=await browser.newPage();
+    await forged.goto('chrome-extension://'+id+'/blocked.html#00000000-0000-0000-0000-000000000000');
+    await forged.getByRole('heading',{name:'Agent007 could not verify this block'}).waitFor();
+    assert.equal(await forged.locator('#retry').isVisible(),false);
+    await forged.close();
+    // Move the worker clock past the signed expiry while Chromium still holds the installed rule.
+    const installed=await worker.evaluate(async (until)=>{
+      const rules=await chrome.declarativeNetRequest.getSessionRules();
+      await chrome.alarms.clear('verified-policy-refresh');
+      Date.now=()=>until;
+      return rules.length;
+    },expiresAt+1);
+    assert.equal(installed,1);
+    await target.goto(url);
+    await target.getByRole('heading',{name:'No active Agent007 block'}).waitFor({timeout:7000});
+    assert.equal(await worker.evaluate(async()=>(await chrome.declarativeNetRequest.getSessionRules()).length),0);
+    await target.getByRole('link',{name:'Try destination again'}).click();
+    await target.waitForURL(url);
     await popup.bringToFront();
     await popup.locator('#background').uncheck();
     await popup.getByText(/Manual scans ready/).waitFor();
@@ -218,7 +248,7 @@ try {
       await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
       await popup.getByText(fixture.href.includes('gmail') || origin.includes('google')?'Controlling domain: mismatch-gmail.example':'Controlling domain: mismatch-outlook.example').waitFor();
     }
-    console.log('Browser smoke passed: scan, signed URL block, advisory page warning, dismiss, pause and browser mail fixtures.');
+    console.log('Browser smoke passed: scan, signed URL block, pause and expiry rechecks, policy serialization, advisory page warning and browser mail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
     const args=[...(executablePath?[]:[resolve('.')]),'--user-data-dir='+join(temporary,'electron'),'--disable-gpu'];

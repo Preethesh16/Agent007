@@ -7,8 +7,17 @@ declare const AGENT007_POLICY_KEY: string;
 const hostScopes=['http://*/*','https://*/*'];
 const alarmName='verified-policy-refresh';
 const mainMenu='agent007';
+const blockPage=chrome.runtime.getURL('blocked.html');
 let rulesQueue=Promise.resolve();
 const navigations=new Map<number,object>();
+type RedirectTarget={token:string;url:string};
+
+async function redirectTargets():Promise<RedirectTarget[]> {
+  const {redirectTargets}=await chrome.storage.session.get('redirectTargets');
+  if(!Array.isArray(redirectTargets)) return [];
+  return redirectTargets.filter((item):item is RedirectTarget=>
+    typeof item?.token==='string'&&typeof item.url==='string');
+}
 
 async function config() {
   const stored=await chrome.storage.local.get(['enabled','signedPolicy','policyVersion']);
@@ -21,16 +30,24 @@ async function config() {
 async function updateRules() {
   const {enabled,policy}=await config();
   const old=await chrome.declarativeNetRequest.getSessionRules();
+  const targets=new Map((await redirectTargets()).map(target=>[target.url,target]));
   const addRules:chrome.declarativeNetRequest.Rule[]=[];
+  const current=new Map<string,RedirectTarget>();
   if(enabled) {
     for(const [i,rule] of activeRules(policy,'url').entries()) {
+      if(current.has(rule.target)) continue;
       const regex=exactUrlPattern(rule.target);
       if(!(await chrome.declarativeNetRequest.isRegexSupported({regex,isCaseSensitive:true})).isSupported) continue;
+      const target=targets.get(rule.target)??{url:rule.target,token:crypto.randomUUID()};
+      targets.delete(rule.target);
+      current.set(rule.target,target);
       addRules.push({id:i+1,priority:1,
-        action:{type:'redirect',redirect:{extensionPath:'/blocked.html'}},
+        action:{type:'redirect',redirect:{url:blockPage+'#'+target.token}},
         condition:{regexFilter:regex,isUrlFilterCaseSensitive:true,resourceTypes:['main_frame']}});
     }
   }
+  // Publish the map first so a request intercepted during a refresh can resolve either snapshot.
+  await chrome.storage.session.set({redirectTargets:[...targets.values(),...current.values()].slice(-200)});
   try {
     await chrome.declarativeNetRequest.updateSessionRules({removeRuleIds:old.map(r=>r.id),addRules});
   } catch(e) {
@@ -39,10 +56,24 @@ async function updateRules() {
   }
   return addRules.length;
 }
-function refresh() {
-  const next=rulesQueue.then(updateRules);
+function serializeRules<T>(operation:()=>Promise<T>) {
+  const next=rulesQueue.then(operation);
   rulesQueue=next.then(()=>{},()=>{});
   return next;
+}
+const refresh=()=>serializeRules(updateRules);
+
+function checkInterception(token:unknown) {
+  return serializeRules(async()=>{
+    if(typeof token!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(token)) return;
+    const target=(await redirectTargets()).find(item=>item.token===token);
+    if(!target||parseTarget(target.url)?.url!==target.url) return;
+    const {enabled,policy}=await config();
+    if(enabled&&exactLookup(policy,target.url).match) return {verified:true};
+    await updateRules();
+    // The popup can queue policy changes and the active policy still wins on the next request.
+    return {verified:false,url:target.url};
+  });
 }
 async function scan(request:unknown) {
   if(!isScanRequest(request)) throw new Error('Invalid scan request.');
@@ -93,7 +124,14 @@ chrome.contextMenus.onClicked.addListener((info,tab)=>{
   })().catch(()=>{void chrome.action.setBadgeText({tabId:id,text:'!'});});
 });
 chrome.runtime.onMessage.addListener((message,sender,send)=>{
-  if(sender.id!==chrome.runtime.id||sender.url!==chrome.runtime.getURL('index.html')) return false;
+  if(sender.id!==chrome.runtime.id) return false;
+  if(message?.type==='interception'&&sender.frameId===0&&sender.url?.startsWith(blockPage+'#')){
+    // Resolve only the token attached to this extension document. A webpage cannot supply a URL.
+    void checkInterception(sender.url.slice(blockPage.length+1))
+      .then(send,()=>send(undefined));
+    return true;
+  }
+  if(sender.url!==chrome.runtime.getURL('index.html')) return false;
   void (async()=>{
     switch(message?.type){
       case 'scan': return scan(message.request);
@@ -117,18 +155,18 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         const key='result:'+await activeTab();
         return (await chrome.storage.session.get(key))[key];
       }
-      case 'background': {
+      case 'background': return serializeRules(async()=>{
         const enabled=message.enabled===true;
         if(enabled&&!(await chrome.permissions.contains({origins:hostScopes}))) throw new Error('Browser host permission is required.');
         await chrome.storage.local.set({enabled});
-        return {enabled,active:await refresh()};
-      }
-      case 'policy': {
+        return {enabled,active:await updateRules()};
+      });
+      case 'policy': return serializeRules(async()=>{
         const next=await verifyPolicy(message.value,AGENT007_POLICY_KEY);
         if(next.version<=(await config()).policyVersion) throw new Error('Policy version is not newer.');
         await chrome.storage.local.set({signedPolicy:message.value,policyVersion:next.version});
-        return {active:await refresh()};
-      }
+        return {active:await updateRules()};
+      });
       default: throw new Error('Unknown request.');
     }
   })().then(result=>send({ok:true,result}),error=>send({ok:false,error:String(error.message??error)}));
@@ -136,10 +174,10 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
 });
 chrome.permissions.onRemoved.addListener(({origins})=>{
   if(!origins?.length) return;
-  void (async()=>{
+  void serializeRules(async()=>{
     if(!await chrome.permissions.contains({origins:hostScopes})) await chrome.storage.local.set({enabled:false});
-    await refresh();
-  })().catch(()=>{});
+    await updateRules();
+  }).catch(()=>{});
 });
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name===alarmName) void refresh().catch(()=>{});});
 chrome.tabs.onUpdated.addListener((id,change,tab)=>{

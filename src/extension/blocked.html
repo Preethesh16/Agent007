@@ -1,4 +1,7 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Verified threat | Agent007</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'"><link rel="stylesheet" href="style.css"></head>
-<body><main><section class="panel" id="result" data-verdict="verified_threat"><h1>Agent007 blocked navigation</h1>
-<p>A verified threat rule matched this URL. Open the intended service independently using a known address or official app.</p></section></main></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Navigation check | Agent007</title>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'">
+<link rel="stylesheet" href="style.css"><script src="blocked.js" defer></script></head>
+<body><main><section class="panel" id="result" aria-live="polite"><h1 id="headline">Agent007 navigation check</h1>
+<p id="details">Open the intended service independently using a known address or official app.</p>
+<a id="retry" hidden>Try destination again</a></section></main></body></html>
