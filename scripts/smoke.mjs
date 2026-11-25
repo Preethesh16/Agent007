@@ -600,9 +600,13 @@ try {
         '<p>Related: https://standalone.example/</p>');
       const clippedEvidence=message('<a href="https://same.example/notice">Notice</a> '.repeat(16)+
         '<a href="https://omitted.example/notice">Another notice</a>');
+      const splitLong=message(`<p><span>${url}</span><b>/different</b><br>More details</p>`);
+      const splitExact=message(`<p><span>${url.slice(0,-3)}</span><strong>${url.slice(-3)}</strong></p><p>More details</p>`);
       await browser.route(provider.origin+'/**',route=>route.fulfill({status:200,contentType:'text/html',
         body:route.request().url().includes('agent007-links')?linkEvidence:
           route.request().url().includes('agent007-clipped')?clippedEvidence:
+          route.request().url().includes('agent007-split-long')?splitLong:
+          route.request().url().includes('agent007-split-exact')?splitExact:
           route.request().url().includes('agent007-single')?single:first+second+card}));
       await target.goto(provider.origin+'/agent007-thread');
       const tabId=await worker.evaluate(async origin=>{
@@ -672,6 +676,14 @@ try {
       await popup.getByRole('heading',{name:'No clear indicators in available evidence'}).waitFor();
       await popup.getByText('Evidence and coverage',{exact:true}).click();
       await popup.getByText('Destinations: unavailable',{exact:true}).waitFor();
+      await target.goto(provider.origin+'/agent007-split-long');
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:'No clear indicators in available evidence'}).waitFor();
+      assert.equal(await worker.evaluate(()=>globalThis.agent007EmailCapture.urlText),url+'/different\nMore details');
+      await target.goto(provider.origin+'/agent007-split-exact');
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:'Verified threat'}).waitFor();
+      assert.equal(await worker.evaluate(()=>globalThis.agent007EmailCapture.urlText),url+'\nMore details');
     }
     await browser.close();
     browser=await launchBrowser();
