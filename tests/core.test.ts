@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { sign, generateKeyPairSync, webcrypto } from 'node:crypto';
+import test from 'node:test';
+import { assess, isScanRequest, parseTarget, type ScanRequest } from '../src/core/scan';
+import { parseEmail } from '../src/core/email';
+import { explainLocally, modelPreview, validateModel } from '../src/core/model';
+import { exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../src/core/policy';
+
+const fixture = 'https://verify.example/secure?case=1';
+const noMatch = () => ({state:'observed' as const,match:false});
+test('URL parsing keeps private suffixes, rejects credentials and normalizes fragments', () => {
+  assert.equal(parseTarget('https://fakebank.github.io/login#abc')?.domain,'fakebank.github.io');
+  assert.equal(parseTarget('https://bank.example.bad.test/path')?.domain,'bad.test');
+  assert.equal(parseTarget('https://a.example/a#drop')?.url,'https://a.example/a');
+  assert.equal(parseTarget('https://user:pass@example.test'),undefined);
+  assert.equal(parseTarget('javascript:alert(1)'),undefined);
+});
+test('finds payment change with contradictory reply domain and no URL', async () => {
+  const result = await assess({kind:'email',from:'Vendor <a@vendor.example>',replyTo:'x@other.example',
+    text:'Please update bank account details for invoice 9.'});
+  assert.equal(result.verdict,'suspicious');
+  assert.equal(result.action,'verify_payment');
+  assert.equal(result.coverage.authentication,'unavailable');
+  assert.equal(result.evidence.find(e => e.code === 'reply_mismatch')?.source,'email');
+  assert.ok(!JSON.stringify(result).includes('x@'));
+});
+test('benign OTP notice and verified-domain bank login do not raise suspicion', async () => {
+  const sms = await assess({kind:'sms',text:'Your OTP is 481958. Never share it.'}, noMatch);
+  assert.equal(sms.verdict,'no_clear_indicators');
+  const page = await assess({kind:'website',text:'Demo Bank sign in',url:'https://demobank.example/',
+    sensitiveForm:true,formActions:['https://demobank.example/login']}, noMatch);
+  assert.equal(page.verdict,'no_clear_indicators');
+});
+test('message and site evidence raises suspicion; only confirmed reputation is verified', async () => {
+  const input: ScanRequest = {kind:'website',url:fixture,text:'Demo Bank verify account immediately',sensitiveForm:true};
+  assert.equal((await assess(input,noMatch)).verdict,'suspicious');
+  assert.equal((await assess(input,() => ({state:'error',match:true}))).verdict,'suspicious');
+  assert.equal((await assess(input,url => ({state:'observed',match:url === fixture}))).verdict,'verified_threat');
+});
+test('records reputation failure and bounds destination checks', async () => {
+  assert.equal((await assess({kind:'url',url:fixture},() => {throw new Error('timeout');})).coverage.reputation,'error');
+  const checks: string[] = [];
+  const result = await assess({kind:'email',links:Array.from({length:12},(_,i) => ({url:`https://example.test/${i}`}))},u => {
+    checks.push(u); return noMatch();
+  });
+  assert.equal(checks.length,8);
+  assert.equal(result.coverage.destinations,'unavailable');
+  assert.ok(!isScanRequest({kind:'url',links:[{url:123}]}));
+});
+test('original MIME finds inert HTML link and checks displayed-vs-real destination',async () => {
+  const raw = Buffer.from('From: Demo Bank <mail@demobank.example>\r\nReply-To: reply@verify.example\r\nSubject: Verify account\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<a href="'+fixture+'">https://demobank.example/</a><img src="https://remote.test/tracker">');
+  const input = await parseEmail(raw);
+  assert.ok(input.links?.some(link=>link.url===fixture));
+  assert.ok(!input.links?.some(link=>link.url.includes('remote.test')));
+  const result = await assess(input,noMatch);
+  assert.ok(result.evidence.some(e=>e.code==='link_label_mismatch'));
+  assert.equal(result.coverage.authentication,'unavailable');
+  await assert.rejects(parseEmail(new Uint8Array(0)));
+});
+test('Ed25519 snapshots reject tampering and expiry; exact URL rules are constrained', async () => {
+  if (!globalThis.crypto) Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+  const {privateKey,publicKey} = generateKeyPairSync('ed25519');
+  const now = Date.now();
+  const rule: Policy = {version:1,expiresAt:now+20_000,rules:[
+    {kind:'url',target:fixture,source:'controlled fixture',expiresAt:now+10_000},
+  ]};
+  const raw = Buffer.from(JSON.stringify(rule)); const payload = raw.toString('base64');
+  const signature = sign(null,raw,privateKey).toString('base64');
+  const key = publicKey.export({format:'der',type:'spki'}).toString('base64');
+  const validated = await verifyPolicy({payload,signature},key,now);
+  assert.equal(exactLookup(validated,fixture,now).match,true);
+  assert.equal(exactLookup(validated,fixture+'2',now).match,false);
+  assert.equal(exactLookup(validated,fixture,now+10_000).match,false);
+  await assert.rejects(verifyPolicy({payload:Buffer.from('{}').toString('base64'),signature},key,now),/signature/);
+  await assert.rejects(verifyPolicy({payload,signature},key,now+20_000),/expired/);
+  assert.ok(new RegExp(exactUrlPattern(fixture)).test(fixture));
+  assert.ok(!new RegExp(exactUrlPattern(fixture)).test('https://verifyXexample/secure?case=1'));
+});
+test('model receives only coded evidence and cannot select unknown facts or change action', async () => {
+  const assessment = await assess({kind:'sms',text:'Urgent: share OTP 123457 immediately.'});
+  assert.equal(JSON.stringify(modelPreview(assessment)).includes('123457'),false);
+  assert.equal(validateModel({evidenceIds:['E99'],action:assessment.action},assessment),undefined);
+  assert.equal(validateModel({evidenceIds:['E1'],action:'avoid_destination'},assessment),undefined);
+  const res = await explainLocally(assessment, async (_url,init) => {
+    assert.equal(String(init?.body).includes('123457'),false);
+    return Response.json({message:{content:JSON.stringify({evidenceIds:['E1'],action:assessment.action})}});
+  });
+  assert.deepEqual(res,{evidenceIds:['E1'],action:assessment.action});
+});

@@ -1,0 +1,31 @@
+{
+  "name": "agent007",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/desktop/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "jsqr": "1.4.0",
+    "mailparser": "3.15.0",
+    "parse5": "8.1.1",
+    "pngjs": "7.0.0",
+    "tldts": "7.5.5"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.8",
+    "@types/mailparser": "3.9.0",
+    "@types/node": "20.19.43",
+    "@types/pngjs": "6.0.5",
+    "electron": "41.10.7",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}

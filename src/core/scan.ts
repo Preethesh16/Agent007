@@ -1,0 +1,163 @@
+import { getDomain } from 'tldts';
+
+export const MAX_TEXT = 16_384;
+export const MAX_TARGETS = 8;
+export const MAX_URL = 4096;
+export type Kind = 'email' | 'sms' | 'url' | 'website' | 'message';
+export type Verdict = 'verified_threat' | 'suspicious' | 'no_clear_indicators' | 'unable_to_assess';
+export type Coverage = 'observed' | 'unavailable' | 'error';
+export type Action = 'verify_independently' | 'verify_payment' | 'avoid_destination' | 'review_coverage';
+export type Observation = {
+  id: string; code: string; source: 'email' | 'sms' | 'website' | 'url' | 'message';
+  detail: string;
+};
+export type ScanRequest = {
+  kind: Kind; text?: string; url?: string; from?: string; replyTo?: string;
+  links?: {url: string; label?: string}[]; formActions?: string[];
+  sensitiveForm?: boolean; attachmentCount?: number; qrCount?: number;
+};
+export type Assessment = {
+  verdict: Verdict; action: Action; evidence: Observation[];
+  coverage: Record<string, Coverage>; domain?: string; model?: { evidenceIds: string[]; action: Action };
+};
+export type Reputation = {state: Coverage; match: boolean};
+export type Lookup = (url: string) => Reputation | Promise<Reputation>;
+type Brand = {name: string; aliases: RegExp; domains: string[]};
+const brands: Brand[] = [
+  {name: 'Demo Bank', aliases: /\bdemo bank\b/i, domains: ['demobank.example']},
+  {name: 'State Bank of India', aliases: /\b(?:state bank of india|sbi)\b/i, domains: ['sbi.co.in', 'onlinesbi.sbi']},
+  {name: 'India Post', aliases: /\bindia post\b/i, domains: ['indiapost.gov.in']},
+  {name: 'NPCI', aliases: /\b(?:npci|national payments corporation of india)\b/i, domains: ['npci.org.in']},
+];
+
+export function parseTarget(value: string) {
+  if (typeof value !== 'string' || value.length > MAX_URL) return;
+  try {
+    const url = new URL(value.trim());
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return;
+    url.hash = '';
+    const domain = getDomain(url.hostname, {allowPrivateDomains: true}) ?? url.hostname;
+    return {url: url.href, domain, hostname: url.hostname};
+  } catch {
+    return;
+  }
+}
+
+export function isScanRequest(value: unknown): value is ScanRequest {
+  if (!value || typeof value !== 'object') return false;
+  const r = value as ScanRequest;
+  return ['email','sms','url','website','message'].includes(r.kind)
+    && [r.text,r.url,r.from,r.replyTo].every(v => v === undefined || typeof v === 'string' && v.length <= MAX_TEXT)
+    && (r.links === undefined || Array.isArray(r.links) && r.links.length <= 24
+      && r.links.every(l => !!l && typeof l.url === 'string' && l.url.length <= MAX_URL
+        && (l.label === undefined || typeof l.label === 'string' && l.label.length <= 320)))
+    && (r.formActions === undefined || Array.isArray(r.formActions) && r.formActions.length <= 8
+      && r.formActions.every(v => typeof v === 'string' && v.length <= MAX_URL))
+    && (r.sensitiveForm === undefined || typeof r.sensitiveForm === 'boolean')
+    && [r.attachmentCount, r.qrCount].every(v => v === undefined || Number.isSafeInteger(v) && v >= 0 && v <= 1000);
+}
+
+function addressDomain(value?: string) {
+  const domain = value?.match(/@([a-z0-9.-]+)(?=[>\s,]|$)/i)?.[1];
+  return domain ? parseTarget('https://' + domain)?.domain : undefined;
+}
+const patterns = {
+  account: /(?:verify|confirm|update|unlock|restore|share|enter|submit|provide|send|batao|bhejo).{0,55}(?:account|credentials|password|otp|pin|kyc)|(?:otp|password|pin|kyc).{0,38}(?:share|send|update|enter|batao|bhejo)|(?:ओटीपी|पासवर्ड|ಪಾಸ್‌?ವರ್ಡ್|ಒಟಿಪಿ).{0,35}(?:भेज|बत|साझा|ಹಂಚಿ|ಕಳುಹಿ)/iu,
+  payment: /(?:chang\w*|updat\w*|new|different|replac\w*|revis\w*).{0,46}(?:bank|payment|account|routing|ifsc|upi).{0,18}(?:details|instructions|number|account|id|code)|(?:send|pay|transfer).{0,38}(?:fee|money|upi|amount)|(?:पैसे|भुगतान|ಹಣ).{0,25}(?:भेज|करें|ಕಳುಹಿ|ಪಾವತಿಸಿ)/iu,
+  install: /(?:install|download|sideload).{0,40}(?:apk|remote access|application|\bapp\b)/iu,
+  pressure: /\b(?:urgent|immediately|suspended|blocked|frozen|last chance|act now)\b|तुरंत|ನಿರ್ಬಂಧ/iu,
+};
+export async function assess(request: ScanRequest, lookup: Lookup = () => ({state: 'unavailable', match: false})): Promise<Assessment> {
+  if (!isScanRequest(request)) throw new Error('Invalid scan input.');
+  const evidence: Observation[] = [];
+  const add = (code: string, source: Observation['source'], detail: string) => {
+    if (!evidence.some(item => item.code === code && item.detail === detail)) {
+      evidence.push({id: `E${evidence.length + 1}`, code, source, detail});
+    }
+  };
+  const coverage: Assessment['coverage'] = {};
+  const body = (request.text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  const identity = [request.from ?? '',body].join(' ');
+  const brand = brands.find(b => b.aliases.test(identity));
+  const account = patterns.account.test(body);
+  const payment = patterns.payment.test(body);
+  const install = patterns.install.test(body);
+  const pressure = patterns.pressure.test(body);
+  if (account) add('account_request', request.kind, 'The wording suggests a request to verify an account or provide credentials.');
+  if (payment) add('payment_request', request.kind, 'The wording suggests new payment instructions or a request to transfer money.');
+  if (install) add('app_request', request.kind, 'The message asks the recipient to install software.');
+  if (pressure) add('urgency', request.kind, 'The wording attempts to create urgency.');
+  if (brand) add('claimed_brand', request.kind, `The content mentions ${brand.name}.`);
+
+  const from = addressDomain(request.from);
+  const reply = addressDomain(request.replyTo);
+  const mismatch = Boolean(from && reply && from !== reply);
+  if (mismatch) add('reply_mismatch', 'email', `Sender uses ${from}; replies go to ${reply}.`);
+  if (request.kind === 'email') {
+    coverage.sender = from ? 'observed' : 'unavailable';
+    coverage.authentication = 'unavailable';
+    if (request.attachmentCount) add('attachments', 'email', `${request.attachmentCount} attachment(s) present. Files were not executed.`);
+    if (request.qrCount) add('attachment_qr', 'email', 'A QR code was decoded from a supported attached image.');
+  }
+  coverage.content = body ? 'observed' : 'unavailable';
+  if (request.kind === 'website') coverage.page = 'observed';
+  if (request.sensitiveForm) add('sensitive_form', 'website', 'The visible page contains a sensitive input field.');
+
+  const textUrls = body.match(/https?:\/\/[^\s<>"']+/giu) ?? [];
+  const urls = [request.url, ...(request.links ?? []).map(l => l.url), ...(request.formActions ?? []),
+    ...textUrls.map(url => url.replace(/[.,);!?]+$/u, ''))];
+  const targets = new Map<string, NonNullable<ReturnType<typeof parseTarget>>>();
+  for (const candidate of urls) {
+    if (!candidate) continue;
+    const parsed = parseTarget(candidate);
+    if (parsed) targets.set(parsed.url, parsed);
+  }
+  const limited = [...targets.values()].slice(0, MAX_TARGETS);
+  coverage.destinations = targets.size > MAX_TARGETS || urls.some(u => u && !parseTarget(u))
+    ? 'unavailable' : limited.length ? 'observed' : 'unavailable';
+  const primary = parseTarget(request.url ?? '') ?? limited[0];
+  let brandMismatch = false;
+  let labelMismatch = false;
+  let externalForm = false;
+  for (const target of limited) {
+    if (brand && !brand.domains.includes(target.domain)) {
+      brandMismatch = true;
+      add('brand_mismatch','url', `${target.domain} is outside the configured domains for ${brand.name}.`);
+    }
+  }
+  for (const item of request.links ?? []) {
+    const actual = parseTarget(item.url);
+    const displayed = item.label && parseTarget(item.label);
+    if (actual && displayed && actual.domain !== displayed.domain) {
+      labelMismatch = true;
+      add('link_label_mismatch','url', `Link displays ${displayed.domain} but targets ${actual.domain}.`);
+    }
+  }
+  for (const action of request.formActions ?? []) {
+    const target = parseTarget(action);
+    if (primary && target && targets.has(target.url) && limited.includes(targets.get(target.url)!) && primary.domain !== target.domain) {
+      externalForm = true;
+      add('form_destination','website', `A form points to ${target.domain}, a different controlling domain.`);
+    }
+  }
+  const results = await Promise.all(limited.map(async target => {
+    try { return {target, result: await lookup(target.url)}; }
+    catch { return {target, result: {state: 'error', match: false} as Reputation}; }
+  }));
+  coverage.reputation = results.some(x => x.result.state === 'error') ? 'error'
+    : results.length && results.every(x => x.result.state === 'observed') ? 'observed' : 'unavailable';
+  const confirmed = results.filter(x => x.result.state === 'observed' && x.result.match);
+  for (const {target} of confirmed) add('verified_url', 'url', `A verified threat rule matches a URL on ${target.domain}.`);
+  const finding = (account && (brandMismatch || mismatch || labelMismatch || pressure))
+    || (payment && (mismatch || brandMismatch || labelMismatch || pressure))
+    || install && (pressure || brandMismatch)
+    || labelMismatch || Boolean(request.sensitiveForm && (brandMismatch || externalForm));
+  const insufficient = !body && !primary && !request.sensitiveForm
+    || request.kind === 'url' && !primary
+    || request.kind === 'url' && !!primary && coverage.reputation !== 'observed' && !finding;
+  const verdict: Verdict = confirmed.length ? 'verified_threat' : finding ? 'suspicious'
+    : insufficient ? 'unable_to_assess' : 'no_clear_indicators';
+  const action: Action = verdict === 'verified_threat' ? 'avoid_destination' : finding && payment ? 'verify_payment'
+    : verdict === 'unable_to_assess' || verdict === 'no_clear_indicators' ? 'review_coverage' : 'verify_independently';
+  return {verdict, action, evidence, coverage, domain: confirmed[0]?.target.domain ?? primary?.domain};
+}

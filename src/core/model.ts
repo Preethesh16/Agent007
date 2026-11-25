@@ -1,0 +1,31 @@
+import type { Assessment } from './scan';
+
+export function modelPreview(assessment: Assessment) {
+  return {verdict: assessment.verdict, coverage: assessment.coverage,
+    evidence: assessment.evidence.map(({id,code,source}) => ({id,code,source}))};
+}
+export function validateModel(value: unknown, assessment: Assessment): Assessment['model'] {
+  if (!value || typeof value !== 'object') return;
+  const {evidenceIds, action} = value as {evidenceIds?: unknown; action?: unknown};
+  if (!Array.isArray(evidenceIds) || evidenceIds.length < 1 || evidenceIds.length > 2
+    || new Set(evidenceIds).size !== evidenceIds.length
+    || evidenceIds.some(id => !assessment.evidence.some(e => e.id === id))
+    || action !== assessment.action) return;
+  return {evidenceIds, action: assessment.action};
+}
+export async function explainLocally(assessment: Assessment, fetcher: typeof fetch = fetch) {
+  if (!assessment.evidence.length) return;
+  const input = modelPreview(assessment);
+  const response = await fetcher('http://127.0.0.1:11434/api/chat', {
+    method: 'POST', headers: {'content-type':'application/json'}, signal: AbortSignal.timeout(4000),
+    body: JSON.stringify({model: 'qwen3:4b', stream: false, think: false,
+      format: {type: 'object', properties: {evidenceIds: {type:'array',items:{type:'string'}},
+        action:{type:'string',enum:[assessment.action]}}, required:['evidenceIds','action']},
+      messages: [{role:'system',content:'Choose the strongest one or two evidence IDs and copy the approved action. Provide structured output only.'},
+        {role:'user',content:JSON.stringify({...input, action: assessment.action})}]}),
+  });
+  if (!response.ok) throw new Error('Local model is unavailable.');
+  const result = await response.json() as {message?: {content?: string}};
+  try { return validateModel(JSON.parse(result.message?.content ?? ''), assessment); }
+  catch { return; }
+}
