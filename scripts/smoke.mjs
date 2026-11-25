@@ -382,7 +382,7 @@ try {
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
       // WhatsApp can replace the chat contents while keeping the document and URL.
       await page.locator('.selectable-text').evaluate(element=>{
-        element.innerHTML='<span>https://different.example/session</span><b>/different</b>';
+        element.innerHTML='<span>https://different.example/session</span><br style="display:none"><b>/different</b>';
       });
       await pet.locator('#notice').filter({hasText:/WhatsApp.*No clear indicators/}).waitFor({timeout:8000});
       await page.locator('.selectable-text').evaluate(element=>{

@@ -12,7 +12,8 @@ export function captureVisibleChat(){
   const excluded='[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i],[role="textbox" i],input,textarea,select,script,style,template,noscript';
   const visible=(element:Element)=>element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
   const clips=/^(auto|scroll|hidden|clip)$/u;
-  const viewport={top:0,bottom:document.documentElement.clientHeight,left:0,right:document.documentElement.clientWidth};
+  const viewportElement=document.compatMode==='BackCompat'?document.body:document.documentElement;
+  const viewport={top:0,bottom:viewportElement.clientHeight,left:0,right:viewportElement.clientWidth};
   const scrollports=new WeakMap<Element,typeof viewport>();
   const boundsWithin=(node:Node)=>{
     const visited:Element[]=[];
@@ -40,8 +41,8 @@ export function captureVisibleChat(){
     }
     return area;
   };
-  const contained=(rects:DOMRectList,area:typeof viewport,allowZeroWidth=false)=>{
-    const boxes=Array.from(rects).filter(box=>(allowZeroWidth||box.width>0)&&box.height>0);
+  const contained=(rects:DOMRectList,area:typeof viewport)=>{
+    const boxes=Array.from(rects).filter(box=>box.width>0&&box.height>0);
     return boxes.length>0&&boxes.every(box=>box.top>=area.top-.5&&box.bottom<=area.bottom+.5
       &&box.left>=area.left-.5&&box.right<=area.right+.5);
   };
@@ -88,7 +89,7 @@ export function captureVisibleChat(){
         if(node.matches('a[href]')){
           noteLink(node);
           boundary();
-        } else if(node.matches('br')&&visible(node)&&contained(node.getClientRects(),boundsWithin(node),true)) boundary();
+        } else if(node.matches('br')&&node.getClientRects().length) boundary();
         continue;
       }
       const parent=node.parentElement;
