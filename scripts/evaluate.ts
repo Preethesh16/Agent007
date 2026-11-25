@@ -54,18 +54,16 @@ const candidate=await (async()=>{
     ||predicted.some(id=>typeof id!=='string'||!permitted.has(id))) throw new Error('Invalid SMS candidate predictions.');
   return new Set<string>(predicted);
 })();
-const outcomes:Outcome[]=[];
-for(const row of rows.filter(r=>r.phase==='holdout')){
+async function score(row:InputRow):Promise<Outcome>{
   const start=performance.now();
   const result=await assess(row.request,url=>({state:'observed',match:row.knownUrls?.includes(url)??false}));
   const localMs=performance.now()-start;
   const rules=await assess(row.request,()=>({state:'unavailable',match:false}),{smsClassifier:false});
   const modelStart=performance.now();
-  const attempted=useModel&&result.evidence.length>0;
+  const attempted=row.phase==='holdout'&&useModel&&result.evidence.length>0;
   const model=attempted?await explainLocally(result,fetch,modelPort).catch(()=>undefined):undefined;
-  outcomes.push({row,result,rules,localMs,modelMs:attempted?performance.now()-modelStart:undefined,model});
+  return {row,result,rules,localMs,modelMs:attempted?performance.now()-modelStart:undefined,model};
 }
-if(!outcomes.length) throw new Error('No holdout rows to score.');
 function proportion(count:number,n:number,z=1.959963984540054){
   if(!n) return null;
   const p=count/n;
@@ -81,12 +79,8 @@ function summarize(group:Outcome[],pred:(row:Outcome)=>boolean){
 const warn=(r:Assessment)=>r.verdict==='verified_threat'||r.verdict==='suspicious';
 const textWarn=(o:Outcome)=>o.result.evidence.some(e=>e.code==='sms_text_model');
 const p95=(numbers:number[])=>{const sorted=[...numbers].sort((a,b)=>a-b);return sorted[Math.ceil(sorted.length*.95)-1]??null;};
-const groups=(key:(o:Outcome)=>string)=>[...new Set(outcomes.map(key))]
-  .map(value=>({name:value,...summarize(outcomes.filter(o=>key(o)===value),o=>warn(o.result))}));
-const surfaces=[...new Set(outcomes.map(o=>o.row.request.kind))];
 const targets={maxLegitimateWarningRate:0.01,minUnlistedRecallLift:0.10};
-const qualityBySurface=surfaces.map(surface=>{
-  const group=outcomes.filter(o=>o.row.request.kind===surface);
+function surfaceQuality(group:Outcome[],surface:ScanRequest['kind']){
   const legitimate=group.filter(o=>o.row.label==='legitimate');
   const unlisted=group.filter(o=>o.row.label==='fraud'&&!o.row.knownUrls?.length&&!o.row.destinationRedacted);
   const baselineRules={rulesOnly:(o:Outcome)=>warn(o.rules),
@@ -117,6 +111,38 @@ const qualityBySurface=surfaces.map(surface=>{
     withinFalseWarningTarget,meetsRecallLiftTarget,
     meetsObservedTargets:withinFalseWarningTarget===null||meetsRecallLiftTarget===null
       ?null:withinFalseWarningTarget&&meetsRecallLiftTarget};
+}
+
+const development=new Map<ScanRequest['kind'],Outcome[]>();
+for(const row of rows.filter(row=>row.phase==='development')){
+  const outcomes=development.get(row.request.kind)??[];
+  outcomes.push(await score(row));
+  development.set(row.request.kind,outcomes);
+}
+const calibration=new Map([...development].map(([surface,group])=>[surface,surfaceQuality(group,surface)]));
+const outcomes:Outcome[]=[];
+for(const row of rows.filter(row=>row.phase==='holdout')) outcomes.push(await score(row));
+if(!outcomes.length) throw new Error('No holdout rows to score.');
+const groups=(key:(o:Outcome)=>string)=>[...new Set(outcomes.map(key))]
+  .map(value=>({name:value,...summarize(outcomes.filter(o=>key(o)===value),o=>warn(o.result))}));
+const surfaces=[...new Set(outcomes.map(o=>o.row.request.kind))];
+const qualityBySurface=surfaces.map(surface=>{
+  const holdout=surfaceQuality(outcomes.filter(o=>o.row.request.kind===surface),surface);
+  const development=calibration.get(surface);
+  const baseline=holdout.baselines.find(row=>row.name===development?.bestEligibleBaseline);
+  const falseWarningUpper=holdout.falseWarningRate?.ci95[1];
+  const recallLiftLower=baseline?.pairedLift?.ci95[0];
+  return {...holdout,frozenComparison:{
+    baseline:development?.bestEligibleBaseline??null,
+    developmentLegitimateCases:development?.legitimateCases??0,
+    developmentUnlistedFraudCases:development?.unlistedFraudCases??0,
+    holdoutBaselineWarningRate:baseline?.falseWarningRate??null,
+    holdoutPairedRecallLift:baseline?.pairedLift??null,
+    intervalsSupportTargets:falseWarningUpper!==undefined&&recallLiftLower!==undefined&&baseline?.falseWarningRate
+      ?falseWarningUpper<=targets.maxLegitimateWarningRate&&recallLiftLower>=targets.minUnlistedRecallLift
+        &&baseline.falseWarningRate.value<=targets.maxLegitimateWarningRate
+      :null,
+  }};
 });
 const reasoning=(group:Outcome[])=>{
   const attempts=group.filter(o=>o.modelMs!==undefined);
@@ -164,7 +190,7 @@ console.log(JSON.stringify({
       {name:'no redaction marker recorded',...summarize(outcomes.filter(o=>o.row.request.kind==='sms'&&o.row.destinationRedacted!==true),o=>warn(o.result))},
     ]},
   quality:{targets,bySurface:qualityBySurface,
-    note:'Point estimates are descriptive. Eligible baselines meet the same observed warning budget. Source-marked redacted destinations are excluded from the unlisted recall comparison. Intervals treat case records as independent and do not account for selecting a baseline on this sample. Release validation needs a fresh representative, campaign-separated holdout.'},
+    note:'The holdout-selected baseline describes this sample. The frozen comparison instead chooses the eligible baseline on development data. Source-marked redacted destinations are excluded from unlisted recall. The intervals assume independent records. Release validation still requires a fresh representative holdout separated by time and campaign.'},
   reasoning:useModel?{...reasoning(outcomes),
     bySurface:surfaces.map(name=>({
       name,...reasoning(outcomes.filter(o=>o.row.request.kind===name)),

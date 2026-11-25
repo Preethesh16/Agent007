@@ -38,6 +38,8 @@ test('the SMS audit reports candidate gains and rejects prediction IDs outside t
     assert.equal(sms.withinFalseWarningTarget,true);
     assert.equal(sms.meetsRecallLiftTarget,false);
     assert.equal(sms.meetsObservedTargets,false);
+    assert.equal(sms.frozenComparison.baseline,null);
+    assert.equal(sms.frozenComparison.intervalsSupportTargets,null);
     assert.ok(sms.baselines.every((baseline:{pairedLift:{ci95:number[]}})=>
       baseline.pairedLift.ci95[0]!<0&&baseline.pairedLift.ci95[1]!>0));
     assert.equal(url.withinFalseWarningTarget,null);
@@ -50,6 +52,31 @@ test('the SMS audit reports candidate gains and rejects prediction IDs outside t
     assert.ok(!result.stdout.includes('Please check'));
     await writeFile(candidate,'["url-fraud"]');
     assert.match(run().stderr,/Invalid SMS candidate predictions/);
+  } finally {await rm(directory,{recursive:true,force:true});}
+});
+
+test('the pilot comparison keeps the development baseline when a different baseline leads on the holdout',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'agent007-frozen-baseline-'));
+  try {
+    const audit=join(directory,'audit.jsonl');
+    const fixtures=[
+      ['development','legitimate','Account security alert. Do not call the sender. Use your banking app if concerned.'],
+      ['development','fraud','Urgent: please share your bank OTP now.'],
+      ['holdout','legitimate','See you next Tuesday.'],
+      ['holdout','fraud','Your bank account has been locked immediately.'],
+    ];
+    await writeFile(audit,fixtures.map(([phase,label,text],index)=>JSON.stringify({
+      phase,label,id:String(index),campaign:'campaign-'+index,language:'en',request:{kind:'sms',text},
+    })).join('\n'));
+    const result=spawnSync(process.execPath,['--import','tsx','scripts/evaluate.ts',audit],{encoding:'utf8'});
+    assert.equal(result.status,0,result.stderr);
+    const [sms]=JSON.parse(result.stdout).quality.bySurface;
+    assert.equal(sms.bestEligibleBaseline,'smsTextOnly');
+    assert.equal(sms.frozenComparison.baseline,'rulesOnly');
+    assert.equal(sms.frozenComparison.developmentLegitimateCases,1);
+    assert.equal(sms.frozenComparison.developmentUnlistedFraudCases,1);
+    assert.equal(sms.frozenComparison.holdoutPairedRecallLift.value,0);
+    assert.equal(sms.frozenComparison.intervalsSupportTargets,false);
   } finally {await rm(directory,{recursive:true,force:true});}
 });
 

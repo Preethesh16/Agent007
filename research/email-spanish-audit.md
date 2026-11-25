@@ -22,6 +22,8 @@ The candidate used 629 pre-2025 records for fitting. On the separate development
 
 The candidate stays in the research harness. A stronger follow-up needs label-blind campaign grouping and current legitimate security notices, payment messages and other difficult counterexamples. Evaluate with both visible browser content and original email fields, since the two surfaces provide different evidence. Benchmark model explanations with human-reviewed evidence IDs and action agreement. SpaPhish's binary labels can train detection weights and do not provide those explanation labels.
 
+The general evaluator's development-selected comparison chose the rules-only baseline on 575 legitimate and 272 unlisted fraud records in the structured cohort. On the separate 2025 holdout, the fused detector's false-warning upper bound was 4.18%, and its paired recall lift was zero percentage points with an interval of approximately −1.30 to +1.30 points. The audit remains below the evidence needed for both pilot targets.
+
 ## Reproduce
 
 ```sh
