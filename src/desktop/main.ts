@@ -2,9 +2,9 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import { readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { MAX_MIME, parseEmail } from '../core/email';
-import { explainLocally } from '../core/model';
+import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../core/model';
 import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
-import { assess, isScanRequest, MAX_TEXT, parseTarget } from '../core/scan';
+import { assess, isScanRequest, MAX_TEXT, parseTarget, type Assessment } from '../core/scan';
 import { connectNativeHost } from './native-messaging';
 
 let window: BrowserWindow | undefined;
@@ -14,6 +14,15 @@ let policyVersion = 0;
 let openGeneration = 0;
 let openTicket: {url: string; code: string; expiresAt: number} | undefined;
 const trustedKey = process.env.AGENT007_POLICY_KEY ?? '';
+const endpoint = cloudEndpoint(process.env.AGENT007_CLOUD_ENDPOINT);
+let cloudTicket: {code:string; result:Assessment; expiresAt:number}|undefined;
+function offerCloud(result:Assessment) {
+  cloudTicket = endpoint && result.evidence.length ? {code:crypto.randomUUID(),result,expiresAt:Date.now()+60_000} : undefined;
+  return {assessment:result, cloud:cloudTicket && {
+    code:cloudTicket.code, destination:new URL(endpoint!).origin, payload:{...modelPreview(result),action:result.action},
+  }};
+}
+
 const allowedScan = async (request: unknown, useModel = false) => {
   if (!isScanRequest(request)) throw new Error('Invalid scan request.');
   const assessment = await assess(request, url => exactLookup(policy,url));
@@ -44,7 +53,7 @@ function sender(event: Electron.IpcMainInvokeEvent) {
 }
 ipcMain.handle('scan', (event, request: unknown, model: unknown) => {
   sender(event);
-  return allowedScan(request, model === true);
+  return allowedScan(request, model === true).then(offerCloud);
 });
 ipcMain.handle('paste', async event => { sender(event); return (await clipboard.readText()).slice(0,MAX_TEXT); });
 ipcMain.handle('email', async (event, useModel: unknown) => {
@@ -55,7 +64,14 @@ ipcMain.handle('email', async (event, useModel: unknown) => {
   if (result.canceled) return null;
   const file = result.filePaths[0];
   if (!file.toLowerCase().endsWith('.eml') || (await stat(file)).size > MAX_MIME) throw new Error('Choose an original .eml under 5 MiB.');
-  return allowedScan(await parseEmail(await readFile(file)), useModel === true);
+  return offerCloud(await allowedScan(await parseEmail(await readFile(file)), useModel === true));
+});
+ipcMain.handle('cloud-explain',async (event, code: unknown) => {
+  sender(event);
+  const ticket=cloudTicket; cloudTicket=undefined;
+  if(!ticket || ticket.expiresAt<Date.now() || code!==ticket.code || !endpoint) throw new Error('Run a current manual scan first.');
+  const model=await explainInCloud(endpoint,ticket.result).catch(()=>undefined);
+  return { ...ticket.result, model:model??ticket.result.model };
 });
 ipcMain.handle('load-policy', async event => {
   sender(event);

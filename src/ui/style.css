@@ -24,3 +24,5 @@ button:disabled{opacity:.6;cursor:wait}
 #result summary{cursor:pointer;margin-top:10px}
 #status{min-height:20px;font-size:.86rem}
 [hidden]{display:none!important}
+
+#result pre{max-height:12rem;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;background:#edf3f7;padding:8px;font-size:.78rem}

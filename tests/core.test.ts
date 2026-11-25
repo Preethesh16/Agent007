@@ -87,3 +87,21 @@ test('model receives only coded evidence and cannot select unknown facts or chan
   });
   assert.deepEqual(res,{evidenceIds:['E1'],action:assessment.action});
 });
+
+test('cloud explanation sends only reviewed coded evidence and cannot follow redirects', async () => {
+  const {cloudEndpoint,explainInCloud} = await import('../src/core/model');
+  assert.equal(cloudEndpoint('http://cloud.example/model'),undefined);
+  assert.equal(cloudEndpoint('https://person:secret@cloud.example/model'),undefined);
+  assert.equal(cloudEndpoint('https://cloud.example/model?token=secret'),undefined);
+  const res=await assess({kind:'email',from:'person@local.example',replyTo:'other@elsewhere.example',
+    text:'Urgent. Please update bank account details and verify secret 998877.'});
+  const result=await explainInCloud('https://cloud.example/model',res,async (url,init)=>{
+    assert.equal(url,'https://cloud.example/model');
+    assert.equal(init?.redirect,'error');
+    const body=String(init?.body);
+    assert.doesNotMatch(body,/998877|person@|local\.example|elsewhere\.example/);
+    return Response.json({evidenceIds:[res.evidence[0].id],action:res.action});
+  });
+  assert.equal(result?.action,'verify_payment');
+  assert.equal(await explainInCloud('https://cloud.example/model',res,async()=>new Response('x'.repeat(4097))),undefined);
+});

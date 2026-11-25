@@ -29,3 +29,35 @@ export async function explainLocally(assessment: Assessment, fetcher: typeof fet
   try { return validateModel(JSON.parse(result.message?.content ?? ''), assessment); }
   catch { return; }
 }
+
+export function cloudEndpoint(value: string | undefined) {
+  if (!value) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.hash && !url.search) return url.href;
+  } catch { /* Missing or malformed deployment configuration. */ }
+}
+export async function explainInCloud(endpoint: string, assessment: Assessment, fetcher: typeof fetch = fetch) {
+  const url = cloudEndpoint(endpoint);
+  if (!url || !assessment.evidence.length) return;
+  const response = await fetcher(url, {
+    method: 'POST', headers: {'content-type':'application/json'}, signal: AbortSignal.timeout(4000),
+    redirect: 'error', body: JSON.stringify({...modelPreview(assessment),action:assessment.action}),
+  });
+  if (!response.ok || !response.body) return;
+  const stream = response.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const chunk = await stream.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > 4096) return;
+      text += decoder.decode(chunk.value,{stream:true});
+    }
+    return validateModel(JSON.parse(text + decoder.decode()),assessment);
+  } catch { return; }
+  finally { await stream.cancel().catch(()=>{}); }
+}

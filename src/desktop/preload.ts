@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 contextBridge.exposeInMainWorld('agent007', {
   scan: (request: unknown, useModel: boolean) => ipcRenderer.invoke('scan',request,useModel),
+  explainCloud: (code: string) => ipcRenderer.invoke('cloud-explain',code),
   paste: () => ipcRenderer.invoke('paste'),
   email: (useModel: boolean) => ipcRenderer.invoke('email',useModel),
   loadPolicy: () => ipcRenderer.invoke('load-policy'),
