@@ -149,16 +149,21 @@ try {
       evidence:[{id:'E1',source:'email',code:'payment_request',detail:'fixture-secret-740'}],
     }}));
     const frame=Buffer.alloc(4);frame.writeUInt32LE(payload.length);
-    const child=spawn(executablePath??electronPath,[...args,'--native-host'],
+    const nativeArgs=[...args,'--native-host'];
+    // Hosted Ubuntu's desktop tests lack the Electron namespace sandbox.
+    // This process opens no renderer and talks only to a loopback fixture.
+    if(process.platform==='linux'&&process.env.CI) nativeArgs.push('--no-sandbox');
+    const child=spawn(executablePath??electronPath,nativeArgs,
       {env:{...process.env,AGENT007_OLLAMA_PORT:String(server.address().port)},stdio:['pipe','pipe','pipe']});
     try {
-      const output=[];child.stdout.on('data',chunk=>output.push(chunk));
-      child.stderr.resume();
+      const output=[], diagnostics=[];
+      child.stdout.on('data',chunk=>output.push(chunk));
+      child.stderr.on('data',chunk=>diagnostics.push(chunk));
       const closed=once(child,'close');
       child.stdin.end(Buffer.concat([frame,payload]));
       const timer=setTimeout(()=>child.kill(),8000);
-      const [exit]=await closed;clearTimeout(timer);
-      assert.equal(exit,0);
+      const [exit,signal]=await closed;clearTimeout(timer);
+      assert.equal(exit,0,`Native model host exited with ${signal??exit}. ${Buffer.concat(diagnostics).toString().slice(0,2000)}`);
       const data=Buffer.concat(output);
       assert.equal(data.readUInt32LE(0),data.length-4);
       assert.deepEqual(JSON.parse(data.subarray(4).toString()),{ok:true,model:{evidenceIds:['E1'],action:'verify_payment'}});
