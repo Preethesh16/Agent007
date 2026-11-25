@@ -18,6 +18,9 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm audit --audit-level=high
+      - name: Exercise desktop startup and protected link handling
+        if: runner.os != 'Linux'
+        run: npm run smoke -- --desktop-only
   compile-native:
     strategy:
       fail-fast: false
