@@ -9,7 +9,9 @@
     "start": "npm run build && electron .",
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "smoke": "node scripts/smoke.mjs",
+    "demo:policy": "node scripts/demo-policy.mjs"
   },
   "dependencies": {
     "jsqr": "1.4.0",
@@ -23,9 +25,13 @@
     "@types/mailparser": "3.9.0",
     "@types/node": "20.19.43",
     "@types/pngjs": "6.0.5",
-    "electron": "41.10.7",
+    "electron": "45.5.0",
     "esbuild": "0.28.2",
+    "playwright": "1.65.1",
     "tsx": "4.23.15",
     "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

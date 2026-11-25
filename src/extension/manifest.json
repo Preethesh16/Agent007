@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Agent007",
+  "version": "0.1.0",
+  "description": "Check selected messages, URLs, and pages for evidence of fraud.",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "scripting",
+    "storage",
+    "alarms",
+    "declarativeNetRequest"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "index.html",
+    "default_title": "Ask Agent007",
+    "default_icon": "icon.png"
+  },
+  "icons": {
+    "128": "icon.png"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked.html"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+import { contextBridge, ipcRenderer } from 'electron';
+contextBridge.exposeInMainWorld('agent007', {
+  scan: (request: unknown, useModel: boolean) => ipcRenderer.invoke('scan',request,useModel),
+  paste: () => ipcRenderer.invoke('paste'),
+  email: (useModel: boolean) => ipcRenderer.invoke('email',useModel),
+  loadPolicy: () => ipcRenderer.invoke('load-policy'),
+  checkOpen: (url: string) => ipcRenderer.invoke('check-open',url),
+  open: (ticket: string) => ipcRenderer.invoke('open',ticket),
+});

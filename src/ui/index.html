@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Agent007</title>
+<link rel="stylesheet" href="style.css">
+<script src="view.js" defer></script>
+</head>
+<body>
+<main>
+<header><div class="mark" aria-hidden="true">07</div><div><h1>Agent007</h1><p>Check a message, link, or page before you act.</p></div></header>
+<section class="panel" aria-label="Scan input">
+<form id="scan-form">
+<div class="fields"><label for="kind">Input type</label><select id="kind">
+<option value="message">Message</option><option value="email">Email</option><option value="sms">SMS</option><option value="url">URL</option></select></div>
+<label for="text">Content to check</label>
+<textarea id="text" rows="5" maxlength="16384" placeholder="Paste a message or an HTTPS address"></textarea>
+<div class="actions"><button id="scan" type="submit">Check content</button><button id="paste" type="button" class="secondary" hidden>Paste</button><button id="original" type="button" class="secondary" hidden>Open .eml</button><button id="check-open" type="button" class="secondary" hidden>Check and open</button><button id="page" type="button" class="secondary" hidden>Check this page</button><button id="webmail" type="button" class="secondary" hidden>Scan this email</button></div>
+<div id="model-opt" hidden><label class="check"><input type="checkbox" id="model"> Explain via local Ollama</label><p class="hint">Sends coded findings to Ollama on this device.</p></div>
+</form>
+</section>
+<section class="panel" id="result" aria-live="polite" hidden></section>
+<section class="panel" aria-label="Protection settings">
+<h2>Protection settings</h2>
+<p id="protection-status" class="hint"></p>
+<label id="background-opt" class="check" hidden><input type="checkbox" id="background"> Enable browser background protection</label>
+<div class="actions"><button id="policy" type="button" class="secondary">Load signed policy</button><input id="policy-file" hidden type="file" accept="application/json,.json"></div>
+</section>
+<p id="status" role="status"></p>
+</main>
+</body></html>

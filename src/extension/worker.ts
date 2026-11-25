@@ -1,0 +1,132 @@
+import { assess, isScanRequest, parseTarget, type ScanRequest } from '../core/scan';
+import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
+import { capture } from './capture';
+declare const AGENT007_POLICY_KEY: string;
+const hostScopes=['http://*/*','https://*/*'];
+const alarmName='verified-policy-refresh';
+const mainMenu='agent007';
+let rulesQueue=Promise.resolve();
+
+async function config() {
+  const stored=await chrome.storage.local.get(['enabled','signedPolicy','policyVersion']);
+  let policy: Policy|undefined;
+  try { if (stored.signedPolicy) policy=await verifyPolicy(stored.signedPolicy,AGENT007_POLICY_KEY); }
+  catch { /* Expired or untrusted storage never activates a policy. */ }
+  const enabled=stored.enabled===true&&await chrome.permissions.contains({origins:hostScopes});
+  return {enabled,policy,policyVersion:Number(stored.policyVersion)||0};
+}
+async function updateRules() {
+  const {enabled,policy}=await config();
+  const old=await chrome.declarativeNetRequest.getSessionRules();
+  const addRules:chrome.declarativeNetRequest.Rule[]=[];
+  if(enabled) {
+    for(const [i,rule] of activeRules(policy,'url').entries()) {
+      const regex=exactUrlPattern(rule.target);
+      if(!(await chrome.declarativeNetRequest.isRegexSupported({regex,isCaseSensitive:true})).isSupported) continue;
+      addRules.push({id:i+1,priority:1,
+        action:{type:'redirect',redirect:{extensionPath:'/blocked.html'}},
+        condition:{regexFilter:regex,isUrlFilterCaseSensitive:true,resourceTypes:['main_frame']}});
+    }
+  }
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({removeRuleIds:old.map(r=>r.id),addRules});
+  } catch(e) {
+    await chrome.declarativeNetRequest.updateSessionRules({removeRuleIds:old.map(r=>r.id)});
+    throw e;
+  }
+  return addRules.length;
+}
+function refresh() {
+  const next=rulesQueue.then(updateRules);
+  rulesQueue=next.then(()=>{},()=>{});
+  return next;
+}
+async function scan(request:unknown) {
+  if(!isScanRequest(request)) throw new Error('Invalid scan request.');
+  const {policy}=await config();
+  return assess(request,u=>exactLookup(policy,u));
+}
+async function activeTab() {
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+  if(tab?.id===undefined) throw new Error('Select a browser tab first.');
+  return tab.id;
+}
+async function pageEvidence(tabId:number,mode:'website'|'email') {
+  try {
+    const [execution]=await chrome.scripting.executeScript({target:{tabId},func:capture,args:[mode]});
+    if(execution?.result) return execution.result;
+  } catch { /* The page might be restricted or no longer open. */ }
+  throw new Error(mode==='email'?'Select one open webmail message or highlight its text.':'This browser page could not be inspected.');
+}
+async function record(tabId:number, request:ScanRequest, background=false) {
+  const result=await scan(request);
+  if(background && !(await config()).enabled) return;
+  if(background && !['verified_threat','suspicious'].includes(result.verdict)) return;
+  await chrome.storage.session.set({['result:'+tabId]:result});
+  await chrome.action.setBadgeText({tabId,text:result.verdict==='verified_threat'?'!':result.verdict==='suspicious'?'?':'✓'});
+  await chrome.action.setBadgeBackgroundColor({tabId,color:result.verdict==='verified_threat'?'#943638':'#096765'});
+}
+chrome.runtime.onInstalled.addListener(()=>{
+  chrome.contextMenus.removeAll(()=>{
+    chrome.contextMenus.create({id:mainMenu,title:'Ask Agent007',contexts:['link','selection','page']});
+  });
+});
+chrome.contextMenus.onClicked.addListener((info,tab)=>{
+  if(info.menuItemId!==mainMenu||tab?.id===undefined) return;
+  const id=tab.id;
+  void (async()=>{
+    if(info.linkUrl) await record(id,{kind:'url',url:info.linkUrl,text:info.selectionText?.slice(0,16_384)});
+    else if(info.selectionText) await record(id,{kind:'message',text:info.selectionText.slice(0,16_384)});
+    else await record(id,await pageEvidence(id,'website'));
+    await chrome.action.openPopup();
+  })().catch(()=>{void chrome.action.setBadgeText({tabId:id,text:'!'});});
+});
+chrome.runtime.onMessage.addListener((message,sender,send)=>{
+  if(sender.id!==chrome.runtime.id||sender.url!==chrome.runtime.getURL('index.html')) return false;
+  void (async()=>{
+    switch(message?.type){
+      case 'scan': return scan(message.request);
+      case 'status': {
+        const {enabled,policy}=await config();
+        return {enabled,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length};
+      }
+      case 'page': case 'email':
+        return scan(await pageEvidence(await activeTab(),message.type==='email'?'email':'website'));
+      case 'latest': {
+        const key='result:'+await activeTab();
+        return (await chrome.storage.session.get(key))[key];
+      }
+      case 'background': {
+        const enabled=message.enabled===true;
+        if(enabled&&!(await chrome.permissions.contains({origins:hostScopes}))) throw new Error('Browser host permission is required.');
+        await chrome.storage.local.set({enabled});
+        return {enabled,active:await refresh()};
+      }
+      case 'policy': {
+        const next=await verifyPolicy(message.value,AGENT007_POLICY_KEY);
+        if(next.version<=(await config()).policyVersion) throw new Error('Policy version is not newer.');
+        await chrome.storage.local.set({signedPolicy:message.value,policyVersion:next.version});
+        return {active:await refresh()};
+      }
+      default: throw new Error('Unknown request.');
+    }
+  })().then(result=>send({ok:true,result}),error=>send({ok:false,error:String(error.message??error)}));
+  return true;
+});
+chrome.permissions.onRemoved.addListener(()=>void refresh().catch(()=>{}));
+chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name===alarmName) void refresh().catch(()=>{});});
+chrome.tabs.onUpdated.addListener((id,change,tab)=>{
+  if (change.url) {
+    void chrome.storage.session.remove('result:'+id);
+    void chrome.action.setBadgeText({tabId:id,text:''});
+  }
+  if(change.status!=='complete'||!parseTarget(tab.url ?? '')) return;
+  void (async()=>{
+    if (!(await config()).enabled) return;
+    const request=await pageEvidence(id,'website');
+    if(request.url===tab.url) await record(id,request,true);
+  })().catch(()=>{});
+});
+chrome.tabs.onRemoved.addListener(id=>void chrome.storage.session.remove('result:'+id));
+void chrome.alarms.get(alarmName).then(alarm=>{if(!alarm) return chrome.alarms.create(alarmName,{periodInMinutes:.5});});
+void refresh().catch(()=>{});
