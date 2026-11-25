@@ -153,7 +153,10 @@ try {
     // Hosted Ubuntu's desktop tests lack the Electron namespace sandbox.
     // This process opens no renderer and talks only to a loopback fixture.
     if(process.platform==='linux'&&process.env.CI) nativeArgs.push('--no-sandbox');
-    const child=spawn(executablePath??electronPath,nativeArgs,
+    const windowsHost=process.env.AGENT007_WINDOWS_MODEL_HOST;
+    const hostExecutable=windowsHost??(process.platform==='win32'?process.execPath:executablePath??electronPath);
+    const hostArgs=windowsHost?[]:process.platform==='win32'?['dist/native/model-host.cjs']:nativeArgs;
+    const child=spawn(hostExecutable,hostArgs,
       {env:{...process.env,AGENT007_OLLAMA_PORT:String(server.address().port)},stdio:['pipe','pipe','pipe']});
     try {
       const output=[], diagnostics=[];

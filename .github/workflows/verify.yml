@@ -40,6 +40,8 @@ jobs:
           New-Item -ItemType Directory -Force dist/native | Out-Null
           cl /nologo /EHsc /std:c++17 native/windows/wfp.cpp /Fe:dist/native/agent007-wfp.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cl /nologo /EHsc /std:c++17 native/windows/model-host.cpp /Fe:dist/native/agent007-model-host.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/setup-node@v4
         if: runner.os == 'Windows'
         with:
@@ -51,6 +53,9 @@ jobs:
           npm ci
           npm run build
           node scripts/windows-smoke.mjs
+          Copy-Item (Get-Command node).Source dist/native/node.exe
+          $env:AGENT007_WINDOWS_MODEL_HOST = (Resolve-Path dist/native/agent007-model-host.exe).Path
+          npm run smoke -- --desktop-only
       - name: Compile macOS Network Extension and manager
         if: runner.os == 'macOS'
         run: |
