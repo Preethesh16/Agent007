@@ -13,7 +13,7 @@ npm start
 
 Choose an input type and paste a message or URL. Open an original `.eml` for its sender, reply address, actual HTML links and supported attachment metadata. On a URL, **Check and open** requires confirmation and suppresses opening for an exact verified match. A title or message that looks legitimate does not establish identity.
 
-For Chrome or Edge, run `npm run build`, enable developer mode in the browser’s extensions manager and load `dist/extension` unpacked. Use **Ask Agent007** from the context menu, or open the toolbar popup to check a current page or selected webmail message. If the webmail adapter cannot isolate an email, highlight only the text you want to scan or export the original email. Browser protection is opt-in and separately permissioned.
+For Chrome or Edge, run `npm run build`, enable developer mode in the browser’s extensions manager and load `dist/extension` unpacked. Use **Ask Agent007** from the context menu, or open the toolbar popup to check a current page or selected webmail message. If the webmail adapter cannot isolate an email, highlight only the text you want to scan or export the original email. Browser protection is opt-in and separately permissioned. After inspecting a loaded page, it can show a dismissible warning if there is a visible sensitive field and the assessment finds suspicious or verified-threat evidence. The warning leaves the page controls available and disappears when protection is paused. Verified navigation rules use the separate browser blocking path.
 
 An optional **Explain via local Ollama** checkbox sends evidence codes and coverage to Qwen3 on localhost. This is a bounded evidence selector. The default scan is independent of model availability.
 

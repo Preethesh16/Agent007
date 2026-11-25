@@ -87,6 +87,19 @@ try {
     },origin);
     assert.equal(idAndResult?.verdict,'suspicious');
     assert.equal(JSON.stringify(idAndResult).includes('fixture-secret-740'),false);
+    const warning=target.locator('#agent007-page-warning').getByRole('alert');
+    await warning.getByText('Agent007: suspicious sign-in or payment page').waitFor();
+    assert.equal(await target.locator('input[type="password"]').isEnabled(),true);
+    await warning.getByRole('button',{name:'Dismiss warning'}).click();
+    await warning.waitFor({state:'detached'});
+    await target.goto(origin+'/another-form');
+    await warning.waitFor();
+    await popup.bringToFront();
+    await popup.locator('#background').uncheck();
+    await popup.getByText(/Manual scans ready/).waitFor();
+    await warning.waitFor({state:'detached'});
+    await popup.locator('#background').check();
+    await popup.getByText(/1 verified URL rule/).waitFor();
     await target.goto(url);
     await target.getByRole('heading',{name:'Agent007 blocked navigation'}).waitFor();
     assert.equal(target.url(),'chrome-extension://'+id+'/blocked.html');
@@ -113,7 +126,7 @@ try {
       await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
       await popup.getByText(fixture.href.includes('gmail') || origin.includes('google')?'Controlling domain: mismatch-gmail.example':'Controlling domain: mismatch-outlook.example').waitFor();
     }
-    console.log('Browser smoke passed: scan, signed URL block, page warning, pause and browser mail fixtures.');
+    console.log('Browser smoke passed: scan, signed URL block, advisory page warning, dismiss, pause and browser mail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
     const executablePath=process.env.AGENT007_PACKAGED_EXECUTABLE;

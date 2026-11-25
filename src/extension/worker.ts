@@ -2,11 +2,13 @@ import { codedAssessment, modelPreview, validateModel } from '../core/model';
 import { assess, isScanRequest, parseTarget, type ScanRequest } from '../core/scan';
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
 import { capture } from './capture';
+import { showPageWarning } from './warning';
 declare const AGENT007_POLICY_KEY: string;
 const hostScopes=['http://*/*','https://*/*'];
 const alarmName='verified-policy-refresh';
 const mainMenu='agent007';
 let rulesQueue=Promise.resolve();
+const navigations=new Map<number,object>();
 
 async function config() {
   const stored=await chrome.storage.local.get(['enabled','signedPolicy','policyVersion']);
@@ -55,17 +57,25 @@ async function activeTab() {
 async function pageEvidence(tabId:number,mode:'website'|'email') {
   try {
     const [execution]=await chrome.scripting.executeScript({target:{tabId},func:capture,args:[mode]});
-    if(execution?.result) return execution.result;
+    if(execution?.result) return {request:execution.result,documentId:execution.documentId};
   } catch { /* The page might be restricted or no longer open. */ }
   throw new Error(mode==='email'?'Select one open webmail message or highlight its text.':'This browser page could not be inspected.');
 }
-async function record(tabId:number, request:ScanRequest, background=false) {
+async function record(tabId:number, request:ScanRequest, background?:{documentId:string;navigation:object}) {
   const result=await scan(request);
-  if(background && !(await config()).enabled) return;
-  if(background && !['verified_threat','suspicious'].includes(result.verdict)) return;
+  if(background) {
+    if(!(await config()).enabled||navigations.get(tabId)!==background.navigation
+      ||(result.verdict!=='verified_threat'&&result.verdict!=='suspicious')) return;
+  }
   await chrome.storage.session.set({['result:'+tabId]:result});
   await chrome.action.setBadgeText({tabId,text:result.verdict==='verified_threat'?'!':result.verdict==='suspicious'?'?':'✓'});
   await chrome.action.setBadgeBackgroundColor({tabId,color:result.verdict==='verified_threat'?'#943638':'#096765'});
+  if(background && request.sensitiveForm && request.url
+    && (result.verdict==='verified_threat'||result.verdict==='suspicious')) {
+    // Match the captured document rather than injecting into a replacement page in the same tab.
+    await chrome.scripting.executeScript({target:{tabId,documentIds:[background.documentId]},
+      func:showPageWarning,args:[request.url,result.verdict]}).catch(()=>{});
+  }
 }
 chrome.runtime.onInstalled.addListener(()=>{
   chrome.contextMenus.removeAll(()=>{
@@ -78,7 +88,7 @@ chrome.contextMenus.onClicked.addListener((info,tab)=>{
   void (async()=>{
     if(info.linkUrl) await record(id,{kind:'url',url:info.linkUrl,text:info.selectionText?.slice(0,16_384)});
     else if(info.selectionText) await record(id,{kind:'message',text:info.selectionText.slice(0,16_384)});
-    else await record(id,await pageEvidence(id,'website'));
+    else await record(id,(await pageEvidence(id,'website')).request);
     await chrome.action.openPopup();
   })().catch(()=>{void chrome.action.setBadgeText({tabId:id,text:'!'});});
 });
@@ -102,7 +112,7 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         return {enabled,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length};
       }
       case 'page': case 'email':
-        return scan(await pageEvidence(await activeTab(),message.type==='email'?'email':'website'));
+        return scan((await pageEvidence(await activeTab(),message.type==='email'?'email':'website')).request);
       case 'latest': {
         const key='result:'+await activeTab();
         return (await chrome.storage.session.get(key))[key];
@@ -124,20 +134,32 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
   })().then(result=>send({ok:true,result}),error=>send({ok:false,error:String(error.message??error)}));
   return true;
 });
-chrome.permissions.onRemoved.addListener(()=>void refresh().catch(()=>{}));
+chrome.permissions.onRemoved.addListener(({origins})=>{
+  if(!origins?.length) return;
+  void (async()=>{
+    if(!await chrome.permissions.contains({origins:hostScopes})) await chrome.storage.local.set({enabled:false});
+    await refresh();
+  })().catch(()=>{});
+});
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name===alarmName) void refresh().catch(()=>{});});
 chrome.tabs.onUpdated.addListener((id,change,tab)=>{
-  if (change.url) {
+  if(change.url||change.status==='loading') {
+    navigations.delete(id);
     void chrome.storage.session.remove('result:'+id);
     void chrome.action.setBadgeText({tabId:id,text:''});
   }
   if(change.status!=='complete'||!parseTarget(tab.url ?? '')) return;
+  const navigation={};
+  navigations.set(id,navigation);
   void (async()=>{
     if (!(await config()).enabled) return;
-    const request=await pageEvidence(id,'website');
-    if(request.url===tab.url) await record(id,request,true);
+    const {request,documentId}=await pageEvidence(id,'website');
+    if(request.url===tab.url) await record(id,request,{documentId,navigation});
   })().catch(()=>{});
 });
-chrome.tabs.onRemoved.addListener(id=>void chrome.storage.session.remove('result:'+id));
+chrome.tabs.onRemoved.addListener(id=>{
+  navigations.delete(id);
+  void chrome.storage.session.remove('result:'+id);
+});
 void chrome.alarms.get(alarmName).then(alarm=>{if(!alarm) return chrome.alarms.create(alarmName,{periodInMinutes:.5});});
 void refresh().catch(()=>{});
