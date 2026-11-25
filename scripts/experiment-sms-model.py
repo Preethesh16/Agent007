@@ -1,6 +1,6 @@
 """Evaluate a frozen experimental SMS model without storing weights or message text."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 import csv
 import hashlib
 import io
@@ -117,13 +117,57 @@ def summarize(rows):
     return counts
 
 
+def regional_experiment(path):
+    groups = defaultdict(list)
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            row = json.loads(line)
+            request = row["request"]
+            if (request["kind"] != "sms" or row["label"] not in {"fraud", "legitimate"}
+                    or row["phase"] != "holdout"):
+                raise ValueError("Regional input must be a previously untouched SMS holdout.")
+            groups[template_key(request["text"])].append((int(row["label"] == "fraud"), request["text"]))
+
+    training, calibration, holdout = [], [], []
+    excluded = Counter()
+    for key, rows in groups.items():
+        if not key or len({label for label, _ in rows}) != 1:
+            excluded["ambiguous"] += len(rows)
+            continue
+        excluded["duplicates"] += len(rows) - 1
+        slot = int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], "little") % 10
+        split = training if slot < 6 else calibration if slot < 8 else holdout
+        label, text = rows[0]
+        split.append((label, hashed_terms(text)))
+    if any({label for label, _ in split} != {0, 1} for split in (training, calibration, holdout)):
+        raise ValueError("Each regional split needs both SMS labels.")
+
+    score = train(training)
+    legitimate_scores = sorted((score(features) for label, features in calibration if label == 0), reverse=True)
+    threshold = legitimate_scores[len(legitimate_scores) // 100]
+    return {
+        "trainingByLabel": Counter(label for label, _ in training),
+        "calibration": summarize((label, score(features) > threshold) for label, features in calibration),
+        "holdout": summarize((label, score(features) > threshold) for label, features in holdout),
+        "excluded": excluded,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mendeley_archive", type=Path)
-    parser.add_argument("audit_jsonl", type=Path)
+    parser.add_argument("mendeley_archive", type=Path, nargs="?")
+    parser.add_argument("audit_jsonl", type=Path, nargs="?")
     parser.add_argument("--urdu-challenge", type=Path)
     parser.add_argument("--candidate-output", type=Path)
+    parser.add_argument("--regional-split", type=Path)
     args = parser.parse_args()
+    if args.regional_split:
+        if any((args.mendeley_archive, args.audit_jsonl, args.urdu_challenge, args.candidate_output)):
+            parser.error("--regional-split is a standalone experiment")
+        print(json.dumps(regional_experiment(args.regional_split), indent=2))
+        return
+    if not args.mendeley_archive or not args.audit_jsonl:
+        parser.error("Provide the development archive and audit JSONL, or --regional-split")
     with args.audit_jsonl.open(encoding="utf-8") as stream:
         records = [json.loads(line) for line in stream]
     if not records or any(row["phase"] != "holdout" or row["request"]["kind"] != "sms"
