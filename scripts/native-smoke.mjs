@@ -47,9 +47,13 @@ const makeServer=()=>createServer((_request,response)=>{
 });
 const server=makeServer(), serverV6=makeServer();
 const echoSockets=new Set();
+const receivedEcho=[];
 const echo=createTcpServer(socket=>{
   echoSockets.add(socket);
-  socket.on('data',data=>socket.write(data));
+  socket.on('data',data=>{
+    receivedEcho.push(data);
+    socket.write(data);
+  });
   socket.once('close',()=>echoSockets.delete(socket));
 });
 const dnsType='application/dns-message';
@@ -149,6 +153,7 @@ try {
     assert.rejects(checkV4(resolvedDuringBlock),{name:'TimeoutError'}),
     assert.rejects(checkV6(ipv6),{name:'TimeoutError'}),
   ]);
+  assert.equal(Buffer.concat(receivedEcho).toString(),'existing fixture');
   existing.destroy();
 
   // Simulate a kernel lease that remains in the set after the signed deadline.
