@@ -146,15 +146,20 @@ function serializePageResults<T>(operation:()=>Promise<T>) {
   pageResultsQueue=next.then(()=>{},()=>{});
   return next;
 }
-async function clearPageAdvisories() {
+async function clearBackgroundResults(advisoriesOnly:boolean) {
   const session=await chrome.storage.session.get(null);
   await Promise.allSettled(Object.entries(session).map(async ([key,value])=>{
     const tab=key.match(/^result:(\d+)$/)?.[1];
     const stored=value as StoredAssessment|undefined;
-    if(!tab||!stored?.background||stored.verdict!=='suspicious') return;
+    if(!tab||!stored?.background||(advisoriesOnly&&stored.verdict!=='suspicious')) return;
     await chrome.storage.session.remove(key);
     await chrome.action.setBadgeText({tabId:Number(tab),text:''});
   }));
+}
+async function configureBackground(enabled:boolean) {
+  await chrome.storage.local.set({enabled});
+  try {return await updateRules();}
+  finally {if(!enabled) await serializePageResults(()=>clearBackgroundResults(false));}
 }
 chrome.runtime.onInstalled.addListener(()=>{
   chrome.contextMenus.removeAll(()=>{
@@ -208,6 +213,7 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         return explanation;
       }
       case 'status': {
+        await rulesQueue;
         const {enabled,experimentalAdvisories,policy}=await config();
         return {enabled,experimentalAdvisories,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length,
           companion:await companion.status()};
@@ -218,20 +224,21 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         const enabled=message.enabled===true;
         await chrome.storage.local.set({experimentalAdvisories:enabled});
         companion.advisoriesChanged();
-        if(!enabled) await serializePageResults(clearPageAdvisories);
+        if(!enabled) await serializePageResults(()=>clearBackgroundResults(true));
         return;
       }
       case 'page': case 'email':
         return scan((await pageEvidence(await activeTab(),message.type==='email'?'email':'website')).request);
       case 'latest': {
         const key='result:'+await activeTab();
-        return (await chrome.storage.session.get(key))[key];
+        const result=(await chrome.storage.session.get(key))[key] as StoredAssessment|undefined;
+        if(result?.background&&!(await config()).enabled) return;
+        return result;
       }
       case 'background': return serializeRules(async()=>{
         const enabled=message.enabled===true;
         if(enabled&&!(await chrome.permissions.contains({origins:hostScopes}))) throw new Error('Browser host permission is required.');
-        await chrome.storage.local.set({enabled});
-        return {enabled,active:await updateRules()};
+        return {enabled,active:await configureBackground(enabled)};
       });
       case 'policy': return serializeRules(async()=>{
         const next=await verifyPolicy(message.value,AGENT007_POLICY_KEY);
@@ -247,8 +254,8 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
 chrome.permissions.onRemoved.addListener(({origins})=>{
   if(!origins?.length) return;
   void serializeRules(async()=>{
-    if(!await chrome.permissions.contains({origins:hostScopes})) await chrome.storage.local.set({enabled:false});
-    await updateRules();
+    if(!await chrome.permissions.contains({origins:hostScopes})) await configureBackground(false);
+    else await updateRules();
   }).catch(()=>{});
 });
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name===alarmName) void refresh().catch(()=>{});});

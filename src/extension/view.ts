@@ -4,14 +4,16 @@ import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, show
 import { chatOrigins } from './chat-capture';
 type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean}};
 let scanGeneration=0;
+let displayingBackground=false;
 async function request<T>(message:unknown):Promise<T>{
   const reply=await chrome.runtime.sendMessage(message);
   if(!reply?.ok) throw new Error(reply?.error??'Extension worker unavailable.');
   return reply.result as T;
 }
 showFeedbackCounts(()=>request({type:'feedback-counts'}));
-function showResult(result:Assessment,generation:number,surface:Kind|undefined) {
+function showResult(result:Assessment,generation:number,surface:Kind|undefined,background=false) {
   if(generation!==scanGeneration) return;
+  displayingBackground=background;
   render(result);
   showScanFeedback(surface,result,report=>request({type:'feedback',report}));
   if(!result.evidence.length) return;
@@ -48,6 +50,7 @@ function showResult(result:Assessment,generation:number,surface:Kind|undefined) 
 }
 async function scan(message:unknown,surface:Kind){
   const generation=++scanGeneration;
+  displayingBackground=false;
   hideScanFeedback();
   const result=byId('result');
   result.replaceChildren();
@@ -67,6 +70,18 @@ async function showStatus(){
     :s.companion.enabled?'Waiting for the desktop companion and native host.':'';
 }
 for(const id of ['page','webmail','background-opt','advisories-opt','companion-opt']) byId(id).hidden=false;
+chrome.storage.onChanged.addListener((changes,area)=>{
+  if(area!=='local'||!changes.enabled) return;
+  if(changes.enabled.newValue!==true&&displayingBackground){
+    scanGeneration++;
+    displayingBackground=false;
+    const result=byId('result');
+    result.hidden=true;
+    result.replaceChildren();
+    hideScanFeedback();
+  }
+  void showStatus().catch(()=>{});
+});
 for(const [id,type,permissions] of [
   ['connect-companion','companion',{permissions:['nativeMessaging']}],
   ['chat-watch','chat-watch',{origins:chatOrigins}],
@@ -121,6 +136,6 @@ document.body.style.minWidth='390px';
 void task(byId('policy'),async()=>{
   const generation=scanGeneration;
   await showStatus();
-  const latest=await request<(Assessment & {kind:Kind})|undefined>({type:'latest'});
-  if(latest) showResult(latest,generation,latest.kind);
+  const latest=await request<(Assessment & {kind:Kind;background:boolean})|undefined>({type:'latest'});
+  if(latest) showResult(latest,generation,latest.kind,latest.background);
 });

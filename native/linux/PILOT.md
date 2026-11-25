@@ -24,7 +24,7 @@ The demo build includes `demo-policy.json`, which expires 24 hours after packagi
 
 1. In the desktop scanner, select **Load signed policy** and open the demo snapshot or the operator-supplied policy. Enter `https://verify.example/secure` for the demo and select **Check and open**. The scanner should show **Verified threat**.
 2. Open `chrome://extensions` or `edge://extensions` in a test profile. Enable Developer mode, choose **Load unpacked** and select the extracted `extension` folder.
-3. In the browser popup, load the same signed policy and enable **Enable browser background protection**. Enter the demo URL in the address bar. Agent007 should display its block page. Pause browser protection to remove the active rule.
+3. In the browser popup, load the same signed policy and enable **Enable browser background protection**. Enter the demo URL in the address bar. Agent007 should display its block page. Pause browser protection or change the extension's site access to **On click** to withdraw background rules and indicators. Manual URL checks continue to use the loaded policy.
 
 For the optional desktop companion, copy the extension ID from the browser extensions page. Run `node scripts/native-host-manifest.mjs EXTENSION_ID /absolute/path/to/desktop/Agent007 --linux-profile /absolute/path/to/browser-user-data` with Node.js 22.12 or newer. The browser's version page shows its profile path. Pass the parent of `Default` or `Profile 1` as the user data directory. Open Agent007 and enable **Connect desktop companion** in the extension.
 

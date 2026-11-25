@@ -52,8 +52,9 @@ try {
   browser=await chromium.launchPersistentContext(join(temporary,'profile'),{channel:'chromium',headless:true,
     args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
   const worker=browser.serviceWorkers()[0]??await browser.waitForEvent('serviceworker');
+  const id=new URL(worker.url()).hostname;
   const popup=await browser.newPage();
-  await popup.goto('chrome-extension://'+new URL(worker.url()).hostname+'/index.html');
+  await popup.goto('chrome-extension://'+id+'/index.html');
   await popup.locator('#policy-file').setInputFiles(policyPath);
   await popup.getByText(/signed policy loaded/).waitFor();
   await popup.locator('#background').check();
@@ -63,7 +64,51 @@ try {
   await target.getByRole('heading',{name:'Agent007 blocked navigation'}).waitFor();
   await popup.locator('#background').uncheck();
   await target.getByRole('heading',{name:'No active Agent007 block'}).waitFor();
-  console.log('Pilot archive passed: signature and checksum, extracted desktop trust, browser blocking and pause.');
+
+  await popup.locator('#background').check();
+  await target.getByRole('heading',{name:'Agent007 blocked navigation'}).waitFor();
+  const formUrl=new URL('/form',signedUrl).href;
+  await browser.route(formUrl,route=>route.fulfill({contentType:'text/html',body:
+    `<form action="${signedUrl}"><input type="password"></form>`}));
+  const form=await browser.newPage();
+  await form.goto(formUrl);
+  const warning=form.locator('#agent007-page-warning').getByRole('alert');
+  await warning.getByText('Agent007: verified threat').waitFor();
+  const tabId=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0]?.id,formUrl);
+  assert.ok(tabId);
+  assert.equal(await worker.evaluate(tabId=>chrome.action.getBadgeText({tabId}),tabId),'!');
+  await worker.evaluate(async tabId=>{
+    const query=chrome.tabs.query.bind(chrome.tabs);
+    const form=await chrome.tabs.get(tabId);
+    chrome.tabs.query=filters=>filters.active&&filters.currentWindow?Promise.resolve([form]):query(filters);
+  },tabId);
+  await popup.reload();
+  await popup.getByRole('heading',{name:'Verified threat'}).waitFor();
+
+  const manager=await browser.newPage();
+  await manager.goto('chrome://extensions');
+  await manager.evaluate(extensionId=>chrome.developerPrivate.updateExtensionConfiguration({extensionId,hostAccess:'ON_CLICK'}),id);
+  await target.getByRole('heading',{name:'No active Agent007 block'}).waitFor();
+  await warning.waitFor({state:'detached'});
+  await popup.getByText(/Manual scans ready/).waitFor();
+  assert.equal(await popup.locator('#background').isChecked(),false);
+  await popup.getByRole('heading',{name:'Verified threat'}).waitFor({state:'hidden'});
+  await worker.evaluate(async tabId=>{
+    for(let i=0;i<30;i++){
+      const key='result:'+tabId;
+      const permission=await chrome.permissions.contains({origins:['http://*/*','https://*/*']});
+      const rules=await chrome.declarativeNetRequest.getSessionRules();
+      const badge=await chrome.action.getBadgeText({tabId});
+      if(!permission&&!rules.length&&!badge&&!(await chrome.storage.session.get(key))[key]) return;
+      await new Promise(done=>setTimeout(done,100));
+    }
+    throw new Error('Background protection remained active after host access was removed.');
+  },tabId);
+  await popup.locator('#kind').selectOption('url');
+  await popup.locator('#text').fill(signedUrl);
+  await popup.locator('#scan').click();
+  await popup.getByRole('heading',{name:'Verified threat'}).waitFor();
+  console.log('Pilot archive passed: signature and checksum, desktop trust, browser blocking, pause, permission revocation and manual fallback.');
 } finally {
   await Promise.allSettled([desktop?.close(),browser?.close()]);
   await rm(temporary,{recursive:true,force:true});
