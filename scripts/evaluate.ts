@@ -5,9 +5,14 @@ type InputRow={id:string;campaign:string;language:string;phase:'development'|'ho
   knownUrls?:string[]; request:ScanRequest};
 type Outcome={row:InputRow;result:Assessment;rules:Assessment;localMs:number;modelMs?:number;modelUsed:boolean};
 
-const custom=process.argv.slice(2).find(x=>!x.startsWith('--'));
-const useModel=process.argv.includes('--ollama');
-const candidatePath=process.argv.slice(2).find(x=>x.startsWith('--sms-candidate='))?.slice('--sms-candidate='.length);
+const args=process.argv.slice(2);
+const custom=args.find(x=>!x.startsWith('--'));
+const useModel=args.includes('--ollama');
+const modelPort=Number(process.env.AGENT007_OLLAMA_PORT??11434);
+if(useModel&&(!Number.isInteger(modelPort)||modelPort<1||modelPort>65_535)){
+  throw new Error('AGENT007_OLLAMA_PORT must be a valid local TCP port.');
+}
+const candidatePath=args.find(x=>x.startsWith('--sms-candidate='))?.slice('--sms-candidate='.length);
 const input=await readFile(custom??'research/evaluation-fixtures.jsonl','utf8');
 const rows=input.trim().split('\n').map(line=>JSON.parse(line) as InputRow);
 const ids=new Set<string>();
@@ -38,8 +43,9 @@ for(const row of rows.filter(r=>r.phase==='holdout')){
   const localMs=performance.now()-start;
   const rules=await assess(row.request,()=>({state:'unavailable',match:false}),{smsClassifier:false});
   const modelStart=performance.now();
-  const model=useModel?await explainLocally(result).catch(()=>undefined):undefined;
-  outcomes.push({row,result,rules,localMs,modelMs:useModel?performance.now()-modelStart:undefined,modelUsed:!!model});
+  const attempted=useModel&&result.evidence.length>0;
+  const model=attempted?await explainLocally(result,fetch,modelPort).catch(()=>undefined):undefined;
+  outcomes.push({row,result,rules,localMs,modelMs:attempted?performance.now()-modelStart:undefined,modelUsed:!!model});
 }
 if(!outcomes.length) throw new Error('No holdout rows to score.');
 function proportion(count:number,n:number){
@@ -58,6 +64,11 @@ const warn=(r:Assessment)=>r.verdict==='verified_threat'||r.verdict==='suspiciou
 const p95=(numbers:number[])=>{const sorted=[...numbers].sort((a,b)=>a-b);return sorted[Math.ceil(sorted.length*.95)-1]??null;};
 const groups=(key:(o:Outcome)=>string)=>[...new Set(outcomes.map(key))]
   .map(value=>({name:value,...summarize(outcomes.filter(o=>key(o)===value),o=>warn(o.result))}));
+const reasoning=(group:Outcome[])=>{
+  const attempts=group.filter(o=>o.modelMs!==undefined);
+  return {cases:group.length,attempted:attempts.length,validExplanations:attempts.filter(o=>o.modelUsed).length,
+    p95Ms:p95(attempts.map(o=>o.modelMs!)),p95ValidMs:p95(attempts.flatMap(o=>o.modelUsed?[o.modelMs!]:[]))};
+};
 console.log(JSON.stringify({
   corpus:custom?'externally supplied':'synthetic fixtures only',
   overall:{
@@ -73,7 +84,9 @@ console.log(JSON.stringify({
   concerns:{abstained:outcomes.filter(o=>o.result.verdict==='unable_to_assess').length,p95LocalMs:p95(outcomes.map(o=>o.localMs))},
   cohorts:{surface:groups(o=>o.row.request.kind),language:groups(o=>o.row.language),
     knownAtDecision:groups(o=>o.row.knownUrls?.length?'listed':'unlisted')},
-  reasoning:useModel?{validExplanations:outcomes.filter(o=>o.modelUsed).length,
-    p95Ms:p95(outcomes.flatMap(o=>o.modelMs===undefined?[]:[o.modelMs])),
+  reasoning:useModel?{...reasoning(outcomes),
+    bySurface:[...new Set(outcomes.map(o=>o.row.request.kind))].map(name=>({
+      name,...reasoning(outcomes.filter(o=>o.row.request.kind===name)),
+    })),
     note:'Model explanations do not change the measured detector verdict.'}:null,
 },null,2));
