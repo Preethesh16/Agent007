@@ -29,26 +29,22 @@ final class Manager: NSObject, NSApplicationDelegate, OSSystemExtensionRequestDe
         picker.canChooseDirectories = false
         guard picker.runModal() == .OK, let source = picker.url else { NSApp.terminate(nil); return }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        guard let file = try? FileHandle(forReadingFrom: source) else { finish("The selected policy could not be opened."); return }
-        defer { try? file.close() }
-        guard let raw = try? file.read(upToCount: 768_257),
+        guard let raw = try? EndpointPolicyStore.readPolicy(at: source),
               let key = Bundle.main.object(forInfoDictionaryKey: "Agent007PolicyPublicKey") as? String,
-              let snapshot = EndpointSnapshot.read(raw, spki: key, now: now),
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
-              !providerID.isEmpty else { finish("The signed policy, trust key, or app group could not be verified."); return }
-        let destination = container.appendingPathComponent("agent007-policy.json")
+              !providerID.isEmpty else { finish("The signed policy file, trust key, or app group could not be opened."); return }
         let versionKey = "agent007-policy-version"
         let currentVersion = (UserDefaults.standard.object(forKey: versionKey) as? NSNumber)?.int64Value ?? 0
-        guard snapshot.version >= currentVersion else {
-            finish("Choose the current or a newer signed policy."); return
-        }
         do {
-            if currentVersion == snapshot.version, FileManager.default.fileExists(atPath: destination.path),
-               try Data(contentsOf: destination) != raw {
-                finish("A different policy already uses this version."); return
-            }
-            try raw.write(to: destination, options: .atomic)
-            UserDefaults.standard.set(NSNumber(value: snapshot.version), forKey: versionKey)
+            try EndpointPolicyStore(directory: container).install(raw, spki: key, now: now, legacyVersion: currentVersion)
+        } catch EndpointPolicyStore.InstallError.invalidPolicy {
+            finish("Choose a valid, unexpired signed policy."); return
+        } catch EndpointPolicyStore.InstallError.olderPolicy {
+            finish("Choose the current or a newer signed policy."); return
+        } catch EndpointPolicyStore.InstallError.changedVersion {
+            finish("This signed policy does not match the accepted version. Choose a newer signed policy."); return
+        } catch EndpointPolicyStore.InstallError.busy {
+            finish("The policy store is unavailable. Close other Agent007 Network Manager windows and retry."); return
         } catch { finish("Could not stage the policy in the application group."); return }
         let request = OSSystemExtensionRequest.activationRequest(forExtensionWithIdentifier: providerID, queue: .main)
         request.delegate = self

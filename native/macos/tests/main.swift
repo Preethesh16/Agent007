@@ -37,11 +37,14 @@ precondition(!blocks(verified, "192.0.2.200", verified.expiresAt))
 let fixtureKey = Curve25519.Signing.PrivateKey()
 var fixtureSpki = Data([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00])
 fixtureSpki.append(fixtureKey.publicKey.rawRepresentation)
-func signedFixture(rules: [[String: Any]], version: Int64 = 1) throws -> EndpointSnapshot? {
+let fixturePublicKey = fixtureSpki.base64EncodedString()
+func signedEnvelope(rules: [[String: Any]], version: Int64) throws -> Data {
     let payload = try JSONSerialization.data(withJSONObject: ["version": version, "expiresAt": now + 1000, "rules": rules])
-    let envelope = try JSONSerialization.data(withJSONObject: ["payload": payload.base64EncodedString(),
+    return try JSONSerialization.data(withJSONObject: ["payload": payload.base64EncodedString(),
         "signature": fixtureKey.signature(for: payload).base64EncodedString()])
-    return EndpointSnapshot.read(envelope, spki: fixtureSpki.base64EncodedString(), now: now)
+}
+func signedFixture(rules: [[String: Any]], version: Int64 = 1) throws -> EndpointSnapshot? {
+    EndpointSnapshot.read(try signedEnvelope(rules: rules, version: version), spki: fixturePublicKey, now: now)
 }
 let live: [String: Any] = ["kind": "ip", "target": "192.0.2.200", "expiresAt": now + 500, "source": "controlled test"]
 var expired = live
@@ -61,4 +64,53 @@ for (field, replacement) in [("kind", "unsupported"), ("target", "192.0.2.0/24")
 }
 let unsafeVersion = try signedFixture(rules: [live], version: 9_007_199_254_740_992)
 precondition(unsafeVersion == nil)
-print("macOS policy smoke passed: signed schema checks, exact IPv4/IPv6 decisions, URL separation, tamper rejection and expiry.")
+
+func verifyCheckpoint() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = EndpointPolicyStore(directory: directory)
+    let old = try signedEnvelope(rules: [live], version: 1)
+    let current = try signedEnvelope(rules: [url], version: 2)
+    let changed = try signedEnvelope(rules: [live, url], version: 2)
+    func activeVersion() -> Int64? {
+        EndpointPolicyStore(directory: directory).active(spki: fixturePublicKey, now: now)?.snapshot.version
+    }
+    func install(_ data: Data, legacyVersion: Int64 = 0) throws {
+        try store.install(data, spki: fixturePublicKey, now: now, legacyVersion: legacyVersion)
+    }
+    do {
+        try install(old, legacyVersion: 1)
+        fatalError("Legacy equality accepted without authenticated bytes.")
+    } catch EndpointPolicyStore.InstallError.changedVersion {}
+    try old.write(to: store.policyURL)
+    precondition(activeVersion() == nil)
+    try install(old, legacyVersion: 1)
+    precondition(activeVersion() == 1)
+    try install(current)
+    let reformatted = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: current),
+                                                   options: .prettyPrinted)
+    try install(reformatted)
+    precondition(activeVersion() == 2)
+    try old.write(to: store.policyURL, options: .atomic)
+    precondition(activeVersion() == nil)
+    do {
+        try install(old)
+        fatalError("Install accepted an older signed version.")
+    } catch EndpointPolicyStore.InstallError.olderPolicy {}
+    do {
+        try install(changed)
+        fatalError("Install accepted different signed bytes at the current version.")
+    } catch EndpointPolicyStore.InstallError.changedVersion {}
+    try FileManager.default.removeItem(at: store.policyURL)
+    try install(current)
+    precondition(activeVersion() == 2)
+    try Data("{}".utf8).write(to: store.floorURL, options: .atomic)
+    precondition(activeVersion() == nil)
+    do {
+        try install(current)
+        fatalError("Install overwrote a malformed checkpoint.")
+    } catch EndpointPolicyStore.InstallError.invalidCheckpoint {}
+}
+try verifyCheckpoint()
+print("macOS policy smoke passed: signed schema, exact endpoint decisions, expiry, and policy checkpoint recovery.")

@@ -4,8 +4,7 @@ import NetworkExtension
 final class FilterDataProvider: NEFilterDataProvider {
     private let state = NSLock()
     private var policy: EndpointSnapshot?
-    private var policyBytes: Data?
-    private var latestVersion: Int64 = 0
+    private var latestFloor: EndpointPolicyFloor?
     private var refreshedAt: Int64 = 0
     private let trustKey = Bundle.main.object(forInfoDictionaryKey: "Agent007PolicyPublicKey") as? String
     private let appGroup = Bundle.main.object(forInfoDictionaryKey: "Agent007PolicyAppGroup") as? String
@@ -17,7 +16,6 @@ final class FilterDataProvider: NEFilterDataProvider {
     override func stopFilter(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         state.lock()
         policy = nil
-        policyBytes = nil
         refreshedAt = 0
         state.unlock()
         completionHandler()
@@ -39,15 +37,10 @@ final class FilterDataProvider: NEFilterDataProvider {
         refreshedAt = now
         guard let trustKey, let appGroup,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup),
-              let file = try? FileHandle(forReadingFrom: container.appendingPathComponent("agent007-policy.json"))
+              let next = EndpointPolicyStore(directory: container).active(spki: trustKey, now: now),
+              latestFloor?.accepts(next.floor) != false
         else { policy = nil; return }
-        defer { try? file.close() }
-        guard let bytes = try? file.read(upToCount: 768_257), bytes.count <= 768_256,
-              let next = EndpointSnapshot.read(bytes, spki: trustKey, now: now),
-              next.version > latestVersion || next.version == latestVersion && bytes == policyBytes
-        else { policy = nil; return }
-        policy = next
-        policyBytes = bytes
-        latestVersion = next.version
+        policy = next.snapshot
+        latestFloor = next.floor
     }
 }
