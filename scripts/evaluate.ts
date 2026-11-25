@@ -128,7 +128,11 @@ console.log(JSON.stringify({
       smsFusedWithCandidate:summarize(outcomes.filter(o=>o.row.request.kind==='sms'),o=>warn(o.result)||candidate.has(o.row.id)),
     }:{}),
   },
-  concerns:{abstained:outcomes.filter(o=>o.result.verdict==='unable_to_assess').length,p95LocalMs:p95(outcomes.map(o=>o.localMs))},
+  concerns:{abstained:outcomes.filter(o=>o.result.verdict==='unable_to_assess').length,p95LocalMs:p95(outcomes.map(o=>o.localMs)),
+    localBySurface:surfaces.map(surface=>{
+      const times=outcomes.filter(o=>o.row.request.kind===surface).map(o=>o.localMs);
+      return {surface,cases:times.length,p95Ms:p95(times)};
+    })},
   cohorts:{surface:groups(o=>o.row.request.kind),language:groups(o=>o.row.language),
     knownAtDecision:groups(o=>o.row.destinationRedacted?'destination redacted':o.row.knownUrls?.length?'listed':'unlisted'),
     smsByDestinationRedaction:[
