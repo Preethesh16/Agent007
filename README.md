@@ -23,7 +23,7 @@ Enable **Watch visible WhatsApp and Messages chats** separately to check rendere
 
 ### Visible desktop messages on Linux
 
-With Tesseract and its English language data installed, use **Watch an app window**, select a window, then choose **Start**. This can check a visible SMS conversation in a phone-mirroring app or a desktop chat. Agent007 extracts text locally, keeps frames in memory, and shows an indicator while capture is enabled. **Stop window checks** ends the capture. Window availability and sharing vary by display server. OCR may miss or misread text, especially small URLs and non-English scripts. The browser integration reads rendered text directly when a supported web chat is available.
+With Tesseract and its English language data installed, use **Watch an app window**, select a window, then choose **Start**. Install the Kannada or Hindi Tesseract language data to make **Kannada + English** or **Hindi + English** available in **Text language**. Both options retain English recognition for mixed-script messages and links. Agent007 extracts visible text locally, keeps frames in memory, and rechecks the active signed rules on subsequent frames. The green indicator shows when capture is enabled. **Stop window checks** ends capture and clears its alert. Small text and URLs can be misread. The browser integration reads rendered text directly when a supported web chat is available. [Tesseract language data](https://tesseract-ocr.github.io/tessdoc/Data-Files.html)
 
 Try dropping a courier link, checking a pasted request to change payment details, or inspecting a sign-in page before entering information. A result without clear indicators gives you the available evidence and a verification step.
 
@@ -91,7 +91,7 @@ npm run smoke
 node scripts/native-smoke.mjs
 ```
 
-The desktop smoke needs a display, for example Xvfb on Linux. With an X11 window manager and Tesseract installed, set `AGENT007_TEST_WINDOW_OCR=1` to test selected-window capture, recognition and stop. The native network smoke creates an isolated network namespace and uses OpenSSL for a temporary TLS test certificate. The browser smoke uses controlled webmail and chat layouts and tests the packaged Linux companion bridge, signed URL rules, privacy and pause. The dependency, type-check, build and unit jobs run on Linux, Windows and macOS.
+The desktop smoke needs a display, for example Xvfb on Linux. With an X11 window manager and Tesseract installed, set `AGENT007_TEST_WINDOW_OCR=1` to test capture, recognition, signed policy changes and stop. Also set `AGENT007_TEST_WINDOW_OCR_LANGUAGES=1` when the Kannada and Hindi language data and Noto fonts are installed. The native network smoke creates an isolated network namespace and uses OpenSSL for a temporary TLS test certificate. The browser smoke uses controlled webmail and chat layouts and tests the packaged Linux companion bridge, signed URL rules, privacy and pause. The dependency, type-check, build and unit jobs run on Linux, Windows and macOS.
 
 On Linux with WireGuard tools and kernel support, run `node scripts/linux-routing-smoke.mjs` for the routing checks. This test creates two disposable network namespaces and verifies the local endpoint rule on a WireGuard connection, the separate relay path, and coexistence with another nftables rule.
 

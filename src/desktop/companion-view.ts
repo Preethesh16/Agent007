@@ -1,14 +1,11 @@
 import type { Assessment, ScanRequest } from '../core/scan';
 import { companionNotice, type CompanionNotice } from '../core/companion';
-import {watchWindow} from './window-watch-view';
+import {watchWindow,type WindowWatchApi} from './window-watch-view';
 
-const api=(window as unknown as {companion:{
+const api=(window as unknown as {companion:WindowWatchApi&{
   toggle:(open:boolean)=>Promise<void>; settings:()=>Promise<void>;
   scan:(request:ScanRequest)=>Promise<Assessment>; email:(bytes:ArrayBuffer)=>Promise<Assessment>;
   current:()=>Promise<CompanionNotice>; onNotice:(listen:(notice:CompanionNotice|null)=>void)=>void;
-  windows:()=>Promise<{id:string;name:string}[]>; select:(id:string)=>Promise<void>;
-  frame:(bytes:ArrayBuffer)=>Promise<CompanionNotice|undefined>; stop:()=>Promise<void>;
-  onWindowEnd:(listen:()=>void)=>void;
 }}).companion;
 const mascot=document.querySelector<HTMLButtonElement>('#mascot')!;
 const indicator=document.querySelector('#indicator') as HTMLElement;
@@ -90,4 +87,7 @@ api.onNotice(report=>{
   if(report) showNotice(report);
   else if(noticeSource==='whatsapp'||noticeSource==='messages') clearNotice();
 });
-watchWindow(api,showNotice);
+watchWindow(api,report=>{
+  if(report) showNotice(report);
+  else if(noticeSource==='window') clearNotice();
+});

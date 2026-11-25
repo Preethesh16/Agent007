@@ -784,26 +784,63 @@ try {
     await relaunched.close();
 
     if(process.platform==='linux'&&process.env.AGENT007_TEST_WINDOW_OCR==='1'){
+      const watchUrl='https://demobank-verify.example/login';
       const fixtureWindow=electron.waitForEvent('window');
-      await electron.evaluate(async({BrowserWindow})=>{
+      await electron.evaluate(async({BrowserWindow},watchUrl)=>{
         const window=new BrowserWindow({x:40,y:40,width:820,height:480,title:'OCR sample',backgroundColor:'#ffffff'});
         await window.loadURL('data:text/html,'+encodeURIComponent('<title>OCR sample</title>'
           +'<body style="font:32px sans-serif;margin:42px;color:#111;background:#fff">'
-          +'<p>URGENT: Your bank account is blocked.</p><p>Verify your account at</p><p>https://demobank-verify.example/login</p></body>'));
-      });
+          +'<p>URGENT: Your bank account is blocked.</p><p>Verify your account at</p><p>'+watchUrl+'</p></body>'));
+      },watchUrl);
       const fixturePage=await fixtureWindow;
-      await pet.getByRole('button',{name:'Watch an app window'}).click();
-      await pet.locator('#window-status').filter({hasText:/\S/}).waitFor({timeout:7000});
-      assert.match(await pet.locator('#window-status').textContent(),/Choose the app window/);
-      await pet.getByRole('option',{name:'OCR sample'}).waitFor({state:'attached',timeout:7000});
-      await pet.getByRole('combobox',{name:'App window to watch'}).selectOption({label:'OCR sample'});
-      await pet.getByRole('button',{name:'Start',exact:true}).click();
-      await pet.locator('#notice').filter({hasText:/App window.*Suspicious/}).waitFor({timeout:18_000});
-      assert.doesNotMatch(await pet.locator('#notice').textContent(),/demobank-verify\.example/);
-      await pet.getByRole('button',{name:'Stop window checks'}).click();
-      await pet.getByText('Window checks stopped.').waitFor();
+      const startWatch=async(language)=>{
+        await pet.getByRole('button',{name:'Watch an app window'}).click();
+        await pet.getByText('Choose the app window you want to check.').waitFor({timeout:7000});
+        await pet.getByRole('combobox',{name:'App window to watch'}).selectOption({label:'OCR sample'});
+        if(language) await pet.getByRole('combobox',{name:'Text language'}).selectOption(language);
+        await pet.getByRole('button',{name:'Start',exact:true}).click();
+      };
+      const notice=pet.locator('#notice');
+      const stopWatch=async()=>{
+        await pet.getByRole('button',{name:'Stop window checks'}).click();
+        await pet.getByText('Window checks stopped.').waitFor();
+        assert.equal((await notice.textContent()).trim(),'');
+      };
+      await startWatch();
+      await notice.filter({hasText:/App window.*Suspicious/}).waitFor({timeout:18_000});
+      assert.doesNotMatch(await notice.textContent(),/demobank-verify\.example/);
+      const scannerWindow=electron.waitForEvent('window');
+      await pet.getByRole('button',{name:'Full scanner'}).click();
+      const scanner=await scannerWindow;
+      await electron.evaluate(({dialog},path)=>{
+        dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]});
+      },policyUpdate);
+      await writeUpdate(5,[watchUrl]);
+      await scanner.evaluate(()=>window.agent007.loadPolicy());
+      await notice.filter({hasText:/App window.*Verified threat/}).waitFor({timeout:18_000});
+      await writeUpdate(6);
+      await scanner.evaluate(()=>window.agent007.loadPolicy());
+      await notice.filter({hasText:/App window.*Suspicious/}).waitFor({timeout:18_000});
+      await scanner.close();
+      await stopWatch();
+      if(process.env.AGENT007_TEST_WINDOW_OCR_LANGUAGES==='1'){
+        await fixturePage.locator('body').evaluate(body=>{
+          body.style.font='46px "Noto Sans Kannada", sans-serif';
+          body.textContent='ನಿಮ್ಮ ಬ್ಯಾಂಕ್ ಖಾತೆಯ ಒಟಿಪಿ ಕಳುಹಿಸಿ.';
+        });
+        await startWatch('kan+eng');
+        await notice.filter({hasText:/App window.*Suspicious/}).waitFor({timeout:18_000});
+        await stopWatch();
+        await fixturePage.locator('body').evaluate(body=>{
+          body.style.font='42px "Noto Sans Devanagari", sans-serif';
+          body.innerHTML='<p>आपका बैंक खाता बंद है।</p><p>https://example.test/notice</p>';
+        });
+        await startWatch('hin+eng');
+        await notice.filter({hasText:/App window.*Suspicious/}).waitFor({timeout:18_000});
+        await stopWatch();
+      }
       await fixturePage.close();
-      console.log('Desktop window watch passed: selected-window capture, local OCR, coded verdict and stop.');
+      console.log('Desktop window watch passed: local OCR, policy updates on unchanged text, coded verdict and notice cleanup.');
     }
 
     const payload=Buffer.from(JSON.stringify({type:'explain',assessment:{

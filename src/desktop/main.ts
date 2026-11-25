@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
-import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import { basename, join } from 'node:path';
 import { MAX_MIME, parseEmail } from '../core/email';
@@ -13,16 +13,16 @@ import { nativeStatusPath, readNativeStatus } from './native-status';
 import { connectNativeHost } from './native-messaging';
 import { serveCompanion } from './companion-bridge';
 import {companionNotice} from '../core/companion';
-import {ocrCommand,readWindowText} from './window-ocr';
+import {readWindowText,windowLanguages,type WindowLanguage} from './window-ocr';
 
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let companion:BrowserWindow|undefined;
 let bridge:ReturnType<typeof serveCompanion>|undefined;
 let expanded=false;
-let captureOptions:{sources:Electron.DesktopCapturerSource[];until:number}|undefined;
-let captureTarget:Electron.DesktopCapturerSource|undefined;
-let captureSession:AbortController|undefined;
+let captureOptions:{sources:Electron.DesktopCapturerSource[];languages:WindowLanguage[];until:number}|undefined;
+let captureTarget:{source:Electron.DesktopCapturerSource;language:WindowLanguage}|undefined;
+let captureSession:{cancel:AbortController;language:WindowLanguage}|undefined;
 let ocrBusy=false;
 let lastWindowDigest='';
 let policy: Policy | undefined;
@@ -152,8 +152,8 @@ function showCompanion() {
     const target=captureTarget;
     if(!target||request.frame!==contents.mainFrame||!request.userGesture||!request.videoRequested||request.audioRequested){permit(null);return;}
     captureTarget=undefined;
-    captureSession=new AbortController();
-    permit({video:target});
+    captureSession={cancel:new AbortController(),language:target.language};
+    permit({video:target.source});
   });
   companion.once('ready-to-show',()=>{positionCompanion();if(companion) show(companion);});
   void companion.loadFile(join(__dirname,'companion.html'));
@@ -174,23 +174,24 @@ ipcMain.handle('companion-email',async(event,bytes:unknown)=>{
 });
 ipcMain.handle('companion-current',event=>{companionSender(event);return bridge?.current();});
 function stopWindowCapture(){
-  captureSession?.abort();captureSession=undefined;captureOptions=undefined;captureTarget=undefined;lastWindowDigest='';
+  captureSession?.cancel.abort();captureSession=undefined;captureOptions=undefined;captureTarget=undefined;lastWindowDigest='';
 }
 ipcMain.handle('companion-windows',async event=>{
   companionSender(event);
   if(process.platform!=='linux') throw new Error('Local window checks are available on Linux.');
-  await access(ocrCommand).catch(()=>{throw new Error('Install Tesseract and its English data to check a desktop window.');});
   stopWindowCapture();
+  const languages=await windowLanguages();
   const sources=(await desktopCapturer.getSources({types:['window'],thumbnailSize:{width:0,height:0}}))
     .filter(source=>source.id.startsWith('window:')&&source.name&&!source.name.startsWith('Agent007')).slice(0,40);
-  captureOptions={sources,until:Date.now()+60_000};
-  return sources.map(({id,name})=>({id,name:name.slice(0,100)}));
+  captureOptions={sources,languages:languages.map(language=>language.id),until:Date.now()+60_000};
+  return {languages,windows:sources.map(({id,name})=>({id,name:name.slice(0,100)}))};
 });
-ipcMain.handle('companion-window-select',(event,id:unknown)=>{
+ipcMain.handle('companion-window-select',(event,id:unknown,selectedLanguage:unknown)=>{
   companionSender(event);
   const source=captureOptions&&captureOptions.until>Date.now()&&captureOptions.sources.find(item=>item.id===id);
-  if(!source) throw new Error('Choose an available app window.');
-  captureTarget=source;captureOptions=undefined;
+  const language=captureOptions?.languages.find(item=>item===selectedLanguage);
+  if(!source||!language) throw new Error('Choose an available app window and text language.');
+  captureTarget={source,language};captureOptions=undefined;
 });
 ipcMain.handle('companion-window-frame',async(event,pixels:unknown)=>{
   companionSender(event);
@@ -198,14 +199,17 @@ ipcMain.handle('companion-window-frame',async(event,pixels:unknown)=>{
   if(!active||ocrBusy||!(pixels instanceof ArrayBuffer)||!pixels.byteLength||pixels.byteLength>1024*1024) return;
   ocrBusy=true;
   try {
-    const text=(await readWindowText(pixels,AbortSignal.any([active.signal,AbortSignal.timeout(3500)]))).trim();
-    if(active!==captureSession||!text) return;
-    const digest=createHash('sha256').update(text).digest('hex');
+    const signal=AbortSignal.any([active.cancel.signal,AbortSignal.timeout(5000)]);
+    const text=(await readWindowText(pixels,active.language,signal)).trim();
+    if(active!==captureSession) return;
+    const result=text?await assess({kind:'sms',text},url=>exactLookup(policy,url)):undefined;
+    if(active!==captureSession) return;
+    const report=result&&(['verified_threat','suspicious'].includes(result.verdict)||/https?:\/\//i.test(text))
+      ?companionNotice(result,'window'):null;
+    const digest=createHash('sha256').update(text).update(JSON.stringify(report)).digest('hex');
     if(digest===lastWindowDigest) return;
     lastWindowDigest=digest;
-    const result=await assess({kind:'sms',text},url=>exactLookup(policy,url));
-    if(active===captureSession&&(['verified_threat','suspicious'].includes(result.verdict)||/https?:\/\//i.test(text)))
-      return companionNotice(result,'window');
+    return report;
   } finally {ocrBusy=false;}
 });
 ipcMain.handle('companion-window-stop',event=>{companionSender(event);stopWindowCapture();});

@@ -22,7 +22,7 @@ contextBridge.exposeInMainWorld('companion',{
   current:()=>ipcRenderer.invoke('companion-current'),
   onNotice:(listen:(report:unknown)=>void)=>{ipcRenderer.on('companion-notice',(_event,report)=>listen(report));},
   windows:()=>ipcRenderer.invoke('companion-windows'),
-  select:(id:string)=>ipcRenderer.invoke('companion-window-select',id),
+  select:(id:string,language:string)=>ipcRenderer.invoke('companion-window-select',id,language),
   frame:(bytes:ArrayBuffer)=>ipcRenderer.invoke('companion-window-frame',bytes),
   stop:()=>ipcRenderer.invoke('companion-window-stop'),
   onWindowEnd:(listen:()=>void)=>{ipcRenderer.on('companion-window-end',()=>listen());},

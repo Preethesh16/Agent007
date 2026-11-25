@@ -1,15 +1,17 @@
 import type { CompanionNotice } from '../core/companion';
 
-type WindowWatchApi={
-  windows:()=>Promise<{id:string;name:string}[]>; select:(id:string)=>Promise<void>;
-  frame:(bytes:ArrayBuffer)=>Promise<CompanionNotice|undefined>; stop:()=>Promise<void>;
+export type WindowWatchApi={
+  windows:()=>Promise<{windows:{id:string;name:string}[];languages:{id:string;name:string}[]}>;
+  select:(id:string,language:string)=>Promise<void>;
+  frame:(bytes:ArrayBuffer)=>Promise<CompanionNotice|null|undefined>; stop:()=>Promise<void>;
   onWindowEnd:(listen:()=>void)=>void;
 };
-export function watchWindow(api:WindowWatchApi,showNotice:(report:CompanionNotice)=>void){
+export function watchWindow(api:WindowWatchApi,showNotice:(report:CompanionNotice|null)=>void){
   const choose=document.querySelector<HTMLButtonElement>('#choose-window')!;
   const start=document.querySelector<HTMLButtonElement>('#start-window')!;
   const stop=document.querySelector<HTMLButtonElement>('#stop-window')!;
   const options=document.querySelector<HTMLSelectElement>('#window-sources')!;
+  const languages=document.querySelector<HTMLSelectElement>('#window-languages')!;
   const status=document.querySelector<HTMLElement>('#window-status')!;
   const indicator=document.querySelector<HTMLElement>('#capture-indicator')!;
   const video=document.createElement('video');
@@ -23,7 +25,8 @@ export function watchWindow(api:WindowWatchApi,showNotice:(report:CompanionNotic
     current?.getTracks().forEach(track=>track.stop());
     video.srcObject=null;
     indicator.hidden=true;
-    choose.hidden=false;stop.hidden=true;start.hidden=true;options.hidden=true;
+    choose.hidden=false;stop.hidden=true;start.hidden=true;options.hidden=true;languages.hidden=true;
+    showNotice(null);
     void api.stop().catch(()=>{});
   };
   async function frame(current:MediaStream){
@@ -38,7 +41,7 @@ export function watchWindow(api:WindowWatchApi,showNotice:(report:CompanionNotic
         if(stream!==current) return;
         if(image&&image.size<=1024*1024){
           const report=await api.frame(await image.arrayBuffer());
-          if(report&&stream===current) showNotice(report);
+          if(report!==undefined&&stream===current) showNotice(report);
         }
       }
     } catch {
@@ -50,9 +53,11 @@ export function watchWindow(api:WindowWatchApi,showNotice:(report:CompanionNotic
   choose.addEventListener('click',()=>void (async()=>{
     choose.disabled=true;
     try{
-      const windows=await api.windows();
+      const {windows,languages:available}=await api.windows();
       options.replaceChildren(...windows.map(item=>new Option(item.name,item.id)));
+      languages.replaceChildren(...available.map(item=>new Option(item.name,item.id)));
       options.hidden=!windows.length;start.hidden=!windows.length;
+      languages.hidden=!windows.length||available.length<2;
       status.textContent=windows.length?'Choose the app window you want to check.':'No app windows are available.';
     } catch(error) {
       status.textContent=error instanceof Error?error.message.replace(/^Error invoking remote method '[^']+': Error: /,''):'Window chooser unavailable.';
@@ -61,7 +66,7 @@ export function watchWindow(api:WindowWatchApi,showNotice:(report:CompanionNotic
   start.addEventListener('click',()=>void (async()=>{
     start.disabled=true;
     try {
-      await api.select(options.value);
+      await api.select(options.value,languages.value);
       const selected=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
       const track=selected.getVideoTracks()[0];
       if(!track||track.getSettings().displaySurface!=='window'){
@@ -73,7 +78,7 @@ export function watchWindow(api:WindowWatchApi,showNotice:(report:CompanionNotic
       video.srcObject=selected;
       video.muted=true;
       await video.play();
-      choose.hidden=true;start.hidden=true;options.hidden=true;stop.hidden=false;
+      choose.hidden=true;start.hidden=true;options.hidden=true;languages.hidden=true;stop.hidden=false;
       indicator.hidden=false;
       status.textContent='Checking visible text on this window.';
       void frame(selected);
