@@ -2,7 +2,7 @@ import { modelPreview } from '../core/model';
 import type { Assessment } from '../core/scan';
 import { byId, content, kind, render, task } from '../ui/render';
 import { chatOrigins } from './chat-capture';
-type State={enabled:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean}};
+type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean}};
 let scanGeneration=0;
 async function request<T>(message:unknown):Promise<T>{
   const reply=await chrome.runtime.sendMessage(message);
@@ -54,6 +54,7 @@ async function scan(message:unknown){
 async function showStatus(){
   const s=await request<State>({type:'status'});
   byId<HTMLInputElement>('background').checked=s.enabled;
+  byId<HTMLInputElement>('experimental-advisories').checked=s.experimentalAdvisories;
   byId('protection-status').textContent=s.enabled
     ? `Browser protection enabled · ${s.active} verified URL rule(s) active.`
     : `Manual scans ready · ${s.policy?'signed policy loaded':'no signed policy loaded'}.`;
@@ -62,7 +63,7 @@ async function showStatus(){
   byId('companion-status').textContent=s.companion.connected?'Desktop companion connected.'
     :s.companion.enabled?'Waiting for the desktop companion and native host.':'';
 }
-for(const id of ['page','webmail','background-opt','companion-opt']) byId(id).hidden=false;
+for(const id of ['page','webmail','background-opt','advisories-opt','companion-opt']) byId(id).hidden=false;
 for(const [id,type,permissions] of [
   ['connect-companion','companion',{permissions:['nativeMessaging']}],
   ['chat-watch','chat-watch',{origins:chatOrigins}],
@@ -99,6 +100,11 @@ byId('background').addEventListener('change',()=>{
     await showStatus();
   });
 });
+const advisories=byId<HTMLInputElement>('experimental-advisories');
+advisories.addEventListener('change',()=>void task(advisories,async()=>{
+  await request({type:'experimental-advisories',enabled:advisories.checked});
+  await showStatus();
+}));
 byId('policy').addEventListener('click',()=>byId<HTMLInputElement>('policy-file').click());
 byId('policy-file').addEventListener('change',()=>void task(byId('policy'),async()=>{
   const input=byId<HTMLInputElement>('policy-file');

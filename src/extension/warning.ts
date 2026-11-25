@@ -29,13 +29,16 @@ export async function showPageWarning(expectedUrl: string, verdict: 'suspicious'
     chrome.storage.onChanged.removeListener(onChange);
   }
   function onChange(changes: {[key:string]:chrome.storage.StorageChange}, area: string) {
-    if(area==='local'&&changes.enabled&&changes.enabled.newValue!==true) remove();
+    if(area!=='local') return;
+    if(changes.enabled&&changes.enabled.newValue!==true
+      ||verdict==='suspicious'&&changes.experimentalAdvisories&&changes.experimentalAdvisories.newValue!==true) remove();
   }
   dismiss.addEventListener('click',remove,{once:true});
   chrome.storage.onChanged.addListener(onChange);
   try {
-    const state=await chrome.storage.local.get('enabled');
-    if(cancelled||state.enabled!==true||location.href!==expectedUrl||document.getElementById(id)) {
+    const state=await chrome.storage.local.get(['enabled','experimentalAdvisories']);
+    if(cancelled||state.enabled!==true||(verdict==='suspicious'&&state.experimentalAdvisories!==true)
+      ||location.href!==expectedUrl||document.getElementById(id)) {
       remove();
       return;
     }

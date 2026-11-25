@@ -150,6 +150,14 @@ try {
     const id=new URL(worker.url()).hostname;
     const popup=await browser.newPage();
     await popup.goto('chrome-extension://'+id+'/index.html');
+    const setAdvisories=async enabled=>{
+      await popup.locator('#experimental-advisories').setChecked(enabled);
+      await popup.waitForFunction(async expected=>{
+        const {experimentalAdvisories}=await chrome.storage.local.get('experimentalAdvisories');
+        return (experimentalAdvisories===true)===expected
+          && !document.querySelector('#experimental-advisories').hasAttribute('aria-busy');
+      },enabled);
+    };
     const askPage=await browser.newPage();
     await askPage.goto(origin+'/ask-selection');
     const selection='ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ತಿಳಿಸಿ.';
@@ -258,10 +266,7 @@ try {
         +'</div></article></main>'}));
       await page.goto(chat);
       await page.bringToFront();
-      await pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:12_000});
-      assert.match(await pet.locator('#notice').textContent(),/link label and destination disagree/);
-      assert.doesNotMatch(await pet.locator('#notice').textContent(),/private sender metadata|different\.example|demobank\.example/);
-      const chatExpiry=Date.now()+45_000;
+      const chatExpiry=Date.now()+70_000;
       const setChatPolicy=async(version,target)=>{
         const chatRaw=Buffer.from(JSON.stringify({version,expiresAt,rules:[{
           kind:'url',target,expiresAt:chatExpiry,source:'controlled chat fixture',
@@ -273,7 +278,14 @@ try {
       await setChatPolicy(1,'https://different.example/session');
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
       await setChatPolicy(2,'https://demobank.example/login');
+      await pet.locator('#notice').waitFor({state:'hidden',timeout:12_000});
+      await assert.rejects(pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:500}),{name:'TimeoutError'});
+      await popup.bringToFront();
+      await setAdvisories(true);
+      await page.bringToFront();
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:12_000});
+      assert.match(await pet.locator('#notice').textContent(),/link label and destination disagree/);
+      assert.doesNotMatch(await pet.locator('#notice').textContent(),/private sender metadata|different\.example|demobank\.example/);
       await setChatPolicy(3,'https://different.example/session');
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
       try {
@@ -302,6 +314,12 @@ try {
       await pet.locator('#notice').filter({hasText:/Messages.*Suspicious/}).waitFor({timeout:12_000});
       assert.doesNotMatch(await pet.locator('#notice').textContent(),/834727|different\.example/);
       await popup.bringToFront();
+      await setAdvisories(false);
+      await pet.locator('#notice').filter({hasText:/Messages/}).waitFor({state:'hidden',timeout:5000});
+      await setAdvisories(true);
+      await page.bringToFront();
+      await pet.locator('#notice').filter({hasText:/Messages.*Suspicious/}).waitFor({timeout:12_000});
+      await popup.bringToFront();
       await popup.locator('#chat-watch').uncheck();
       await pet.locator('#notice').filter({hasText:/Messages/}).waitFor({state:'hidden',timeout:5000});
       await popup.locator('#chat-watch').check();
@@ -311,6 +329,7 @@ try {
       await popup.locator('#connect-companion').uncheck();
       await pet.locator('#notice').filter({hasText:/Messages/}).waitFor({state:'hidden',timeout:5000});
       await popup.locator('#chat-watch').uncheck();
+      await setAdvisories(false);
       await page.close();
       console.log('Desktop companion smoke passed: current page, chat policy updates and expiry, coded-only delivery, and clearing on pause or disconnect.');
     }
@@ -330,6 +349,16 @@ try {
     await popup.getByText(/1 verified URL rule/).waitFor();
     const target=await browser.newPage();
     await target.goto(origin+'/other');
+    const warning=target.locator('#agent007-page-warning').getByRole('alert');
+    await assert.rejects(warning.waitFor({timeout:650}),{name:'TimeoutError'});
+    const activePageAlert=page=>worker.evaluate(async url=>{
+      const [tab]=await chrome.tabs.query({url});
+      return chrome.action.getBadgeText({tabId:tab.id});
+    },page);
+    assert.equal(await activePageAlert(target.url()),'');
+    await popup.bringToFront();
+    await setAdvisories(true);
+    await target.reload();
     const idAndResult=await worker.evaluate(async fixtureOrigin=>{
       const [tab]=await chrome.tabs.query({url:fixtureOrigin+'/*'});
       for(let i=0;i<20;i++){
@@ -341,7 +370,6 @@ try {
     },origin);
     assert.equal(idAndResult?.verdict,'suspicious');
     assert.equal(JSON.stringify(idAndResult).includes('fixture-secret-740'),false);
-    const warning=target.locator('#agent007-page-warning').getByRole('alert');
     await warning.getByText('Agent007: suspicious sign-in or payment page').waitFor();
     assert.equal(await target.locator('input[type="password"]').isEnabled(),true);
     await warning.getByRole('button',{name:'Dismiss warning'}).click();
@@ -377,6 +405,15 @@ try {
     assert.ok(downgrade.evidence.some(item=>item.code==='form_downgrade'));
     await target.goto(origin+'/another-form');
     await warning.waitFor();
+    await popup.bringToFront();
+    await setAdvisories(false);
+    await warning.waitFor({state:'detached'});
+    assert.equal(await activePageAlert(target.url()),'');
+    const verifiedForm=origin+'/verified-form';
+    await browser.route(verifiedForm,route=>route.fulfill({contentType:'text/html',body:
+      `<form action="${url}"><input type="password"></form>`}));
+    await target.goto(verifiedForm);
+    await warning.getByText('Agent007: verified threat').waitFor();
     await popup.bringToFront();
     await popup.locator('#background').uncheck();
     await popup.getByText(/Manual scans ready/).waitFor();

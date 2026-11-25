@@ -1,5 +1,5 @@
 import { codedAssessment, modelPreview, validateModel } from '../core/model';
-import { assess, isScanRequest, parseTarget, type Observation, type ScanRequest } from '../core/scan';
+import { assess, isScanRequest, parseTarget, type Assessment, type Observation, type ScanRequest } from '../core/scan';
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
 import { capture, webmailHosts } from './capture';
 import { showPageWarning } from './warning';
@@ -12,10 +12,12 @@ const mainMenu='agent007';
 const blockPage=chrome.runtime.getURL('blocked.html');
 let rulesQueue=Promise.resolve();
 let warningsQueue=Promise.resolve();
+let pageResultsQueue=Promise.resolve();
 const warningHistoryKey='pageWarningHistory';
 const repeatWarningMs=15*60_000;
 const navigations=new Map<number,object>();
 type RedirectTarget={token:string;url:string};
+type StoredAssessment=Assessment & {background:boolean};
 
 async function redirectTargets():Promise<RedirectTarget[]> {
   const {redirectTargets}=await chrome.storage.session.get('redirectTargets');
@@ -25,12 +27,12 @@ async function redirectTargets():Promise<RedirectTarget[]> {
 }
 
 async function config() {
-  const stored=await chrome.storage.local.get(['enabled','signedPolicy','policyVersion']);
+  const stored=await chrome.storage.local.get(['enabled','signedPolicy','policyVersion','experimentalAdvisories']);
   let policy: Policy|undefined;
   try { if (stored.signedPolicy) policy=await verifyPolicy(stored.signedPolicy,AGENT007_POLICY_KEY); }
   catch { /* Expired or untrusted storage never activates a policy. */ }
   const enabled=stored.enabled===true&&await chrome.permissions.contains({origins:hostScopes});
-  return {enabled,policy,policyVersion:Number(stored.policyVersion)||0};
+  return {enabled,experimentalAdvisories:stored.experimentalAdvisories===true,policy,policyVersion:Number(stored.policyVersion)||0};
 }
 async function updateRules() {
   const {enabled,policy}=await config();
@@ -120,17 +122,37 @@ function warnAboutPage(tabId:number,documentId:string,url:string,verdict:'suspic
 }
 async function record(tabId:number, request:ScanRequest, background?:{documentId:string;navigation:object}) {
   const result=await scan(request);
-  if(background) {
-    if(!(await config()).enabled||navigations.get(tabId)!==background.navigation
-      ||(result.verdict!=='verified_threat'&&result.verdict!=='suspicious')) return;
-  }
-  await chrome.storage.session.set({['result:'+tabId]:result});
-  await chrome.action.setBadgeText({tabId,text:result.verdict==='verified_threat'?'!':result.verdict==='suspicious'?'?':'✓'});
-  await chrome.action.setBadgeBackgroundColor({tabId,color:result.verdict==='verified_threat'?'#943638':'#096765'});
-  if(background && request.sensitiveForm && request.url
+  const publish=serializePageResults(async()=>{
+    if(background) {
+      const {enabled,experimentalAdvisories}=await config();
+      if(!enabled||navigations.get(tabId)!==background.navigation
+        ||(result.verdict!=='verified_threat'&&!(experimentalAdvisories&&result.verdict==='suspicious'))) return false;
+    }
+    const stored:StoredAssessment={...result,background:!!background};
+    await chrome.storage.session.set({['result:'+tabId]:stored});
+    await chrome.action.setBadgeText({tabId,text:result.verdict==='verified_threat'?'!':result.verdict==='suspicious'?'?':'✓'});
+    await chrome.action.setBadgeBackgroundColor({tabId,color:result.verdict==='verified_threat'?'#943638':'#096765'});
+    return true;
+  });
+  if(await publish && background && request.sensitiveForm && request.url
     && (result.verdict==='verified_threat'||result.verdict==='suspicious')) {
     await warnAboutPage(tabId,background.documentId,request.url,result.verdict,result.evidence);
   }
+}
+function serializePageResults<T>(operation:()=>Promise<T>) {
+  const next=pageResultsQueue.then(operation);
+  pageResultsQueue=next.then(()=>{},()=>{});
+  return next;
+}
+async function clearPageAdvisories() {
+  const session=await chrome.storage.session.get(null);
+  await Promise.allSettled(Object.entries(session).map(async ([key,value])=>{
+    const tab=key.match(/^result:(\d+)$/)?.[1];
+    const stored=value as StoredAssessment|undefined;
+    if(!tab||!stored?.background||stored.verdict!=='suspicious') return;
+    await chrome.storage.session.remove(key);
+    await chrome.action.setBadgeText({tabId:Number(tab),text:''});
+  }));
 }
 chrome.runtime.onInstalled.addListener(()=>{
   chrome.contextMenus.removeAll(()=>{
@@ -171,12 +193,19 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         return explanation;
       }
       case 'status': {
-        const {enabled,policy}=await config();
-        return {enabled,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length,
+        const {enabled,experimentalAdvisories,policy}=await config();
+        return {enabled,experimentalAdvisories,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length,
           companion:await companion.status()};
       }
       case 'companion': return companion.toggle(message.enabled===true);
       case 'chat-watch': return companion.chat(message.enabled===true);
+      case 'experimental-advisories': {
+        const enabled=message.enabled===true;
+        await chrome.storage.local.set({experimentalAdvisories:enabled});
+        companion.advisoriesChanged();
+        if(!enabled) await serializePageResults(clearPageAdvisories);
+        return;
+      }
       case 'page': case 'email':
         return scan((await pageEvidence(await activeTab(),message.type==='email'?'email':'website')).request);
       case 'latest': {

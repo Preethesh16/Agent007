@@ -45,7 +45,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
     busy=true;
     const generation=chatGeneration;
     try {
-      const {chatWatch}=await chrome.storage.local.get('chatWatch');
+      const {chatWatch,experimentalAdvisories}=await chrome.storage.local.get(['chatWatch','experimentalAdvisories']);
       if(chatWatch!==true||!await chrome.permissions.contains({origins:chatOrigins})) return;
       const tab=await active();
       const parsed=tab?.url&&parseTarget(tab.url);
@@ -56,6 +56,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
       const scope=await chatPolicy();
       if(generation!==chatGeneration) return;
       if(lastDocument!==execution.documentId||lastPolicy!==scope.scope){
+        if(lastDocument) link.postMessage({type:'notice',report:null});
         lastDocument=execution.documentId;lastPolicy=scope.scope;scans.clear();
       }
       for(const message of snapshot.messages){
@@ -65,6 +66,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
         if(scans.size>=64) scans.delete(scans.values().next().value!);
         scans.add(digest);
         const assessment=await assess({kind:'sms',...message},url=>exactLookup(scope.policy,url,scope.now));
+        if(assessment.verdict==='suspicious'&&experimentalAdvisories!==true) continue;
         if(!['verified_threat','suspicious'].includes(assessment.verdict)&&!message.links.length&&!/https?:\/\//i.test(message.urlText)) continue;
         if(port!==link||!connected||!(await chrome.storage.local.get('chatWatch')).chatWatch
           ||!await chrome.permissions.contains({origins:chatOrigins})) return;
@@ -126,6 +128,10 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   });
   void restore().catch(()=>{});
   return {
+    advisoriesChanged:()=>{
+      clearChat();
+      if(port) void watch(port);
+    },
     status:async()=>{
       const state=await chrome.storage.local.get(['desktopCompanion','chatWatch']);
       return {enabled:state.desktopCompanion===true,connected,chat:state.chatWatch===true};
