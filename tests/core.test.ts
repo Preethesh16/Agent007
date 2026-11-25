@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { sign, generateKeyPairSync, webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { assess, isScanRequest, parseTarget, type ScanRequest } from '../src/core/scan';
 import { parseEmail } from '../src/core/email';
@@ -143,6 +144,47 @@ test('sender coverage uses the parsed mailbox rather than addresses printed in i
   assert.equal(ambiguous.from,undefined);
   assert.equal(ambiguous.replyTo,undefined);
   assert.equal((await assess(ambiguous,noMatch)).coverage.sender,'unavailable');
+});
+// Generated with qrencode from the controlled example URL and a synthetic non-web payload.
+const attachmentUrl='https://attachment-fixture.example/verify';
+const urlQr=readFileSync(new URL('./fixtures/attachment-url-qr.png',import.meta.url));
+const nonWebQr=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAG8AAABvAQMAAADYCwwjAAAABlBMVEUAAAD///+l2Z/dAAAAAnRSTlP//8i138cAAAAJcEhZcwAACxIAAAsSAdLdfvwAAAEmSURBVDiN1dSxrcQgDAZgIwq63AKRWMMdK+UWIJkgrETHGkhZgHQUKH7OS3H3iotprngWRb4iEf6JAfpT8D9YAJ7UVGoAVuRO7VntAW2mDsZxcuNkePXRaEqtk97oQH08H9rwtskbnv2mkder/c88K7YB34L9zOJgTrogrdenbnnAFig/UgYjs0Dzhgon6WQeuK3OciMT9jDPNXu3XS3ccycbOBwCFa3Iw40qwmBgcDKp2hC3FcGjzMM1RXoxNlQSWUAHjhHbtat7Us2TodXYnToYNRH/h7Y4Ellg9Ji9AUArkmtP3DK/K5OPcq4cIycv85wF3BbkFkjmOb+aY1evYb/jnDInfyD10DtaID+ilcl3ThrV780j8pzfmudkVySR37tyv8UfkGUHJpJIRsYAAAAASUVORK5CYII=','base64');
+function emailWithAttachments(parts:{type:string;data:Buffer}[],body='See attached.') {
+  return Buffer.from(['From: vendor@example.net','Subject: Attachments','MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="pilot"','','--pilot','Content-Type: text/html; charset=utf-8','',body,
+    ...parts.flatMap(({type,data})=>['--pilot',`Content-Type: ${type}`,'Content-Disposition: attachment',
+      'Content-Transfer-Encoding: base64','',data.toString('base64')]),'--pilot--',''].join('\r\n'));
+}
+test('a QR destination behind unsupported files gets checked within the URL budget',async()=>{
+  const parts=[...Array.from({length:4},()=>({type:'application/pdf',data:Buffer.from('synthetic PDF placeholder')})),
+    {type:'image/png',data:urlQr}];
+  const markup=Array.from({length:8},(_,i)=>`<a href="https://decoy.example/${i}">Link ${i}</a>`).join('');
+  const input=await parseEmail(emailWithAttachments(parts,markup));
+  assert.equal(input.attachmentCount,5);
+  assert.equal(input.qrCount,1);
+  const checked:string[]=[];
+  const result=await assess(input,url=>{
+    checked.push(url);
+    return {state:'observed',match:url===attachmentUrl};
+  });
+  assert.equal(checked[0],attachmentUrl);
+  assert.equal(checked.length,8);
+  assert.equal(result.verdict,'verified_threat');
+  assert.equal(result.coverage.attachmentQr,'unavailable');
+  assert.equal(codedAssessment(result)?.coverage.attachmentQr,'unavailable');
+});
+test('attachment QR inspection discards non-web values and reports decoder limits and failures',async()=>{
+  const input=await parseEmail(emailWithAttachments([{type:'image/png',data:nonWebQr}]));
+  assert.deepEqual(input.links,[]);
+  assert.equal(input.qrCount,1);
+  assert.equal(input.attachmentQr,'observed');
+  assert.doesNotMatch(JSON.stringify(input),/otpauth|PRIVATEFIXTURE/);
+  const overBudget=await parseEmail(emailWithAttachments(Array.from({length:5},()=>({type:'image/png',data:urlQr}))));
+  assert.equal(overBudget.qrCount,4);
+  assert.equal(overBudget.attachmentQr,'unavailable');
+  const corrupt=await parseEmail(emailWithAttachments([{type:'image/png',data:Buffer.from('not a PNG')} ]));
+  assert.equal((await assess(corrupt,noMatch)).coverage.attachmentQr,'error');
+  assert.equal((await assess({kind:'email',text:'Pasted message'},noMatch)).coverage.attachmentQr,'unavailable');
 });
 test('structured email only checks hrefs and standalone URLs for reputation',async () => {
   const label='https://listed.example/';

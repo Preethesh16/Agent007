@@ -16,7 +16,7 @@ export type Observation = {
 export type ScanRequest = {
   kind: Kind; text?: string; urlText?: string; url?: string; from?: string; fromName?: string; replyTo?: string;
   links?: {url: string; label?: string}[]; formActions?: string[];
-  sensitiveForm?: boolean; attachmentCount?: number; qrCount?: number;
+  sensitiveForm?: boolean; attachmentCount?: number; qrCount?: number; attachmentQr?:Coverage;
 };
 export type Assessment = {
   verdict: Verdict; action: Action; evidence: Observation[];
@@ -85,6 +85,7 @@ export function isScanRequest(value: unknown): value is ScanRequest {
     && (r.formActions === undefined || Array.isArray(r.formActions) && r.formActions.length <= 8
       && r.formActions.every(v => typeof v === 'string' && v.length <= MAX_URL))
     && (r.sensitiveForm === undefined || typeof r.sensitiveForm === 'boolean')
+    && (r.attachmentQr === undefined || r.kind==='email' && ['observed','unavailable','error'].includes(r.attachmentQr))
     && [r.attachmentCount, r.qrCount].every(v => v === undefined || Number.isSafeInteger(v) && v >= 0 && v <= 1000);
 }
 
@@ -135,6 +136,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   if (request.kind === 'email') {
     coverage.sender = from ? 'observed' : 'unavailable';
     coverage.authentication = 'unavailable';
+    coverage.attachmentQr = request.attachmentQr??'unavailable';
     if (request.attachmentCount) add('attachments', 'email', `${request.attachmentCount} attachment(s) present. Files were not executed.`);
     if (request.qrCount) add('attachment_qr', 'email', 'A QR code was decoded from a supported attached image.');
   }

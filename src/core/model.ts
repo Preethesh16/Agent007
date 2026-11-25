@@ -159,7 +159,7 @@ export function codedAssessment(value: unknown): Assessment | undefined {
     evidence.push({id:item.id,code:item.code,source:item.source,detail:''});
   }
   const coverage:Assessment['coverage']={};
-  for(const key of ['sender','authentication','content','page','destinations','reputation']) {
+  for(const key of ['sender','authentication','attachmentQr','content','page','destinations','reputation']) {
     const state=a.coverage?.[key];
     if(state==='observed'||state==='unavailable'||state==='error') coverage[key]=state;
   }

@@ -11,7 +11,7 @@ const actions = {verify_independently:'Verify through the organization’s offic
   avoid_destination:'Avoid this destination. Open the intended service independently.',
   review_coverage:'Review the checks below. Verify independently before entering sensitive information.'};
 const labels: Record<string,string> = {content:'Message text',sender:'Sender',authentication:'Trusted mail authentication',
-  reputation:'Trusted threat policy',destinations:'Destinations',page:'Page evidence'};
+  attachmentQr:'Attachment QR inspection',reputation:'Trusted threat policy',destinations:'Destinations',page:'Page evidence'};
 export function render(result: Assessment, open?: () => Promise<void>) {
   const area = byId('result'); area.hidden=false; area.dataset.verdict=result.verdict; area.replaceChildren();
   const add = (tag: string,text: string,parent: HTMLElement = area) => {

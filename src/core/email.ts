@@ -2,9 +2,10 @@ import { simpleParser, type AddressObject } from 'mailparser';
 import { parse } from 'parse5';
 import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
-import { MAX_TEXT, MAX_URL, type ScanRequest } from './scan';
+import { MAX_TEXT, MAX_URL, parseTarget, type Coverage, type ScanRequest } from './scan';
 
 export const MAX_MIME = 5 * 1024 * 1024;
+const pngSignature=Buffer.from([137,80,78,71,13,10,26,10]);
 function readHtml(html: string) {
   const links: NonNullable<ScanRequest['links']> = [];
   let urlText = '';
@@ -47,28 +48,43 @@ export async function parseEmail(raw: Uint8Array): Promise<ScanRequest> {
   const sender=singleAddress('from',mail.from);
   const reply=singleAddress('reply-to',mail.replyTo);
   const html = mail.html && readHtml(mail.html);
-  const links = html ? html.links : [];
+  const qrLinks:NonNullable<ScanRequest['links']>=[];
   let qrCount = 0;
-  for (const file of mail.attachments.slice(0,4)) {
+  let attempts = 0;
+  let attachmentQr:Coverage='observed';
+  for (const file of mail.attachments) {
     const png = file.content;
-    if (file.contentType !== 'image/png' || png.length < 24 || png.length > 512_000
-      || !png.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) continue;
+    if (file.contentType !== 'image/png' || png.length > 512_000 || attempts>=4) {
+      if(attachmentQr!=='error') attachmentQr='unavailable';
+      continue;
+    }
+    if(png.length<33||!png.subarray(0,8).equals(pngSignature)||png.readUInt32BE(8)!==13
+      ||png.toString('ascii',12,16)!=='IHDR') {
+      attachmentQr='error';
+      continue;
+    }
     const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
-    if (!width || !height || width * height > 1_000_000) continue;
+    // Use the bounded non-interlaced decoder path.
+    if (!width || !height || width * height > 1_000_000 || png[28]!==0) {
+      if(attachmentQr!=='error') attachmentQr='unavailable';
+      continue;
+    }
+    attempts++;
     try {
       const image = PNG.sync.read(png);
       const qr = jsQR(Uint8ClampedArray.from(image.data),image.width,image.height);
-      if (qr && qr.data.length <= MAX_URL) {
-        links.push({url: qr.data});
+      if (qr) {
         qrCount++;
+        const target=parseTarget(qr.data);
+        if(target) qrLinks.push({url:target.url});
       }
-    } catch { /* Unsupported image encoding. */ }
+    } catch { attachmentQr='error'; }
   }
   return {
     kind: 'email',
     text: [mail.subject, mail.text].filter(Boolean).join('\n').slice(0,MAX_TEXT),
     urlText: html ? html.urlText : undefined,
     from: sender?.address?.slice(0,MAX_TEXT), fromName:sender?.name?.slice(0,320), replyTo:reply?.address?.slice(0,MAX_TEXT),
-    links, attachmentCount: Math.min(mail.attachments.length,1000), qrCount,
+    links:[...qrLinks,...(html?html.links:[])], attachmentCount:Math.min(mail.attachments.length,1000), qrCount, attachmentQr,
   };
 }

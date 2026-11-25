@@ -731,7 +731,8 @@ try {
     const imports=await win.evaluate(()=>Promise.allSettled([window.agent007.loadPolicy(),window.agent007.loadPolicy()]));
     assert.deepEqual(imports.map(result=>result.status).sort(),['fulfilled','rejected']);
     const scanRaceUrl=origin+'/verified-during-scan';
-    await writeUpdate(4,[scanRaceUrl]);
+    const attachmentUrl='https://attachment-fixture.example/verify';
+    await writeUpdate(4,[scanRaceUrl,attachmentUrl]);
     const heldScan=holdFixtureReply(scanRaceUrl);
     const pendingScan=win.evaluate(target=>window.agent007.checkOpen(target),scanRaceUrl);
     try{
@@ -746,6 +747,22 @@ try {
       heldReputation=undefined;
       await pendingScan.catch(()=>{});
     }
+    const attachmentMail=join(temporary,'qr-invoice.eml');
+    const qrPng=await readFile(new URL('../tests/fixtures/attachment-url-qr.png',import.meta.url));
+    const precedingAttachments=Array.from({length:4},()=>['--qr-fixture','Content-Type: application/pdf',
+      'Content-Disposition: attachment','','Synthetic placeholder']).flat();
+    await writeFile(attachmentMail,['Subject: QR fixture','MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="qr-fixture"','','--qr-fixture','Content-Type: text/plain','','See attached.',
+      ...precedingAttachments,'--qr-fixture','Content-Type: image/png','Content-Disposition: attachment',
+      'Content-Transfer-Encoding: base64','',qrPng.toString('base64'),'--qr-fixture--',''].join('\r\n'));
+    await electron.evaluate(({dialog},path)=>{
+      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]});
+    },attachmentMail);
+    await win.getByRole('button',{name:'Open .eml',exact:true}).click();
+    await win.getByRole('heading',{name:'Verified threat'}).waitFor();
+    await win.getByText('Evidence and coverage',{exact:true}).click();
+    await win.getByText(/A QR code was decoded/).waitFor();
+    await win.getByText('Attachment QR inspection: unavailable',{exact:true}).waitFor();
     const allowed=origin+'/confirmed-benign';
     await win.evaluate(async target=>{
       const {code}=await window.agent007.checkOpen(target);
