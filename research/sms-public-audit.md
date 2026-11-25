@@ -50,4 +50,6 @@ We also ran the offline detector on all 1,580 rows in the [Indian Scam SMS synth
 
 The change excludes a narrow class of standalone safety advice from the positive credential-request check. It preserves checks on a separate request for a code and on a same-sentence exception. The false-warning rate remains above the proposed 1% target on this stress test.
 
+On the pinned public audit above, the same change reduced warnings on selected scam reports from 895 to 892 of 17,664 (5.05%). Warnings stayed at 5 of 4,517 legitimate messages. The three changed reports had a credential advisory and a text classifier signal as their previous basis for the warning. Their underlying labels were not independently readjudicated. Against rules alone, the strongest baseline within the observed false-warning budget, the fused recall lift was 1.74 percentage points (record-level interval 1.51–1.98 points). Both datasets leave the proposed quality target open.
+
 To reproduce, map the source CSV's `row_id`, `topic`, `language`, and `text` to `id`, `campaign`, `language`, and `request.text` in the evaluator JSONL. Set `request.kind` to `sms`, `phase` to `holdout`, and map the source `safe` and `scam` labels to `legitimate` and `fraud`. Run `npm run --silent evaluate -- /path/to/holdout.jsonl`.
