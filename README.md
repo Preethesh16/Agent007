@@ -68,10 +68,10 @@ Install the unit in `/etc/systemd/system` and run `sudo systemctl daemon-reload`
 npm run check
 npx playwright install chromium
 npm run smoke
-unshare --user --map-root-user --net sh -c 'ip link set lo up && ip -6 addr add 2001:db8::99/128 dev lo nodad && exec node scripts/native-smoke.mjs'
+node scripts/native-smoke.mjs
 ```
 
-The desktop smoke needs a display, for example Xvfb on Linux. The native smoke uses an isolated network namespace with local fixtures. It does not install firewall rules in the host namespace. The browser test exercises actual Chromium extension rules, a fixture page, privacy of entered credential values, and pause. The dependency, type-check, build and unit jobs run on Linux, Windows and macOS.
+The desktop smoke needs a display, for example Xvfb on Linux. The native smoke creates an isolated network namespace and uses OpenSSL for a temporary TLS test certificate. The browser test exercises actual Chromium extension rules, a fixture page, privacy of entered credential values, and pause. The dependency, type-check, build and unit jobs run on Linux, Windows and macOS.
 
 On Linux with WireGuard tools and kernel support, run `node scripts/linux-routing-smoke.mjs` for the routing checks. This test creates two disposable network namespaces and verifies the local endpoint rule on a WireGuard connection, the separate relay path, and coexistence with another nftables rule.
 

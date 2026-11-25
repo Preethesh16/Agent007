@@ -83,5 +83,5 @@ jobs:
           unit_dir="$(mktemp -d)"
           sed "s|/usr/bin/node|$(command -v node)|" dist/native/agent007-nftables.service > "$unit_dir/agent007-nftables.service"
           systemd-analyze verify --man=no "$unit_dir/agent007-nftables.service"
-      - run: sudo unshare --net sh -c 'ip link set lo up && ip -6 addr add 2001:db8::99/128 dev lo nodad && exec "$1" scripts/native-smoke.mjs' sh "$(command -v node)"
+      - run: sudo "$(command -v node)" scripts/native-smoke.mjs
       - run: sudo "$(command -v node)" scripts/linux-routing-smoke.mjs

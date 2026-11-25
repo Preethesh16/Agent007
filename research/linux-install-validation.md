@@ -18,7 +18,13 @@ The Linux routing smoke test creates two isolated peers with a real WireGuard in
 
 For the relay case, a fixed test-only endpoint in the peer namespace made its own request to the fixture. The protected namespace contacted the relay address, which stayed reachable under the signed destination rule. This is the boundary of native endpoint filtering. A service that makes a separate connection supplies its own destination from its network namespace. Browsers also have Agent007’s separate exact-URL policy.
 
-This test verifies one Linux WireGuard and relay topology with local IPv4 fixtures. Managed VPN clients and encrypted DNS paths require separate checks.
+This test verifies one Linux WireGuard and relay topology with local IPv4 fixtures. Managed VPN clients require separate checks.
+
+### Established TCP and DNS over HTTPS
+
+An isolated Linux test established a TCP echo session to a signed fixture endpoint before starting the watchdog. Once policy was active, later bytes on the existing socket stopped reaching the echo server and a fresh connection to the same IP timed out. Linux enforces the endpoint rule on outbound packets, including packets sent on an existing connection.
+
+A separate local DoH service returned the same fixture address before and during enforcement over a certificate-verified HTTPS connection. Agent007 let the unsigned resolver connection through and blocked the subsequent connection to the signed IPv4 endpoint. This covers direct connections made after application-controlled DoH resolution. [DNS over HTTPS specification](https://www.rfc-editor.org/rfc/rfc8484.html)
 
 ## Suspend and resume in QEMU
 
