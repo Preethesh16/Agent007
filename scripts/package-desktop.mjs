@@ -1,0 +1,17 @@
+import { execFileSync } from 'node:child_process';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { packager } from '@electron/packager';
+
+const staging=await mkdtemp(join(tmpdir(),'agent007-package-'));
+try {
+  execFileSync(process.execPath,['scripts/build.mjs'],{stdio:'inherit'});
+  await cp('dist/desktop',join(staging,'desktop'),{recursive:true});
+  const {version}=JSON.parse(await readFile('package.json','utf8'));
+  const {version:electronVersion}=JSON.parse(await readFile('node_modules/electron/package.json','utf8'));
+  await writeFile(join(staging,'package.json'),JSON.stringify({name:'agent007',productName:'Agent007',
+    version,description:'Defensive desktop fraud assistant',main:'desktop/main.cjs'}));
+  for(const file of await packager({dir:staging,out:resolve('dist/packaged'),name:'Agent007',
+    electronVersion,asar:true,overwrite:true,prune:false})) console.log(file);
+} finally {await rm(staging,{recursive:true,force:true});}

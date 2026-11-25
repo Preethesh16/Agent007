@@ -1,3 +1,4 @@
+import { codedAssessment, modelPreview, validateModel } from '../core/model';
 import { assess, isScanRequest, parseTarget, type ScanRequest } from '../core/scan';
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
 import { capture } from './capture';
@@ -86,6 +87,16 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
   void (async()=>{
     switch(message?.type){
       case 'scan': return scan(message.request);
+      case 'explain': {
+        if(!(await chrome.permissions.contains({permissions:['nativeMessaging']}))) throw new Error('Desktop model permission is required.');
+        const result=codedAssessment(message.assessment);
+        if(!result) throw new Error('Invalid evidence for model explanation.');
+        const response=await chrome.runtime.sendNativeMessage('org.agent007.model',
+          {type:'explain',assessment:{...modelPreview(result),action:result.action}});
+        const explanation=response?.ok && validateModel(response.model,result);
+        if(!explanation) throw new Error('The desktop model returned no validated explanation.');
+        return explanation;
+      }
       case 'status': {
         const {enabled,policy}=await config();
         return {enabled,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length};

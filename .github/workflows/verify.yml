@@ -54,6 +54,9 @@ jobs:
           mkdir -p dist/native
           xcrun swiftc -module-name Agent007Filter native/macos/EndpointSnapshot.swift native/macos/FilterDataProvider.swift native/macos/provider/main.swift -o dist/native/Agent007NetworkFilter
           xcrun swiftc native/macos/EndpointSnapshot.swift native/macos/manager/main.swift -o dist/native/Agent007NetworkManager
+          xcrun swiftc native/macos/EndpointSnapshot.swift native/macos/tests/main.swift -o dist/native/agent007-policy-smoke
+          node scripts/demo-policy.mjs
+          dist/native/agent007-policy-smoke dist/demo/policy.json dist/demo/public-key.txt
   smoke:
     runs-on: ubuntu-24.04
     steps:

@@ -5,6 +5,7 @@ const api = (window as unknown as {agent007:{
   scan:(request:ScanRequest,model:boolean)=>Promise<ScanReply>;
   explainCloud:(code:string)=>Promise<Assessment>;
   paste:()=>Promise<string>; email:(model:boolean)=>Promise<ScanReply|null>;
+  policyStatus:()=>Promise<boolean>;
   loadPolicy:()=>Promise<string|null>; checkOpen:(url:string)=>Promise<{assessment:Assessment;code?:string}>;
   open:(ticket:string)=>Promise<void>;
 }}).agent007;
@@ -27,7 +28,9 @@ function showScan(reply:ScanReply) {
   details.append(title,note,preview,button);
   byId('result').append(details);
 }
-byId('protection-status').textContent='Manual checks are ready. Browser and OS protection are managed separately.';
+const protection=byId('protection-status');
+protection.textContent='Manual checks are ready. Browser and OS protection are managed separately.';
+void api.policyStatus().then(active=>{if(active) protection.textContent='Signed policy active for desktop checks.';});
 byId('scan-form').addEventListener('submit',event=>{
   event.preventDefault();
   void task(byId('scan'),async()=>{
@@ -46,5 +49,5 @@ byId('check-open').addEventListener('click',()=>void task(byId('check-open'),asy
   render(result.assessment,result.code ? ()=>api.open(result.code!) : undefined);
 }));
 byId('policy').addEventListener('click',()=>void task(byId('policy'),async()=>{
-  if(await api.loadPolicy()) byId('protection-status').textContent='Signed policy loaded for this desktop session.';
+  if(await api.loadPolicy()) protection.textContent='Signed policy loaded for desktop checks.';
 }));

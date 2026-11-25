@@ -137,3 +137,13 @@ test('the reproducible SMS baseline recognizes a strongly matching fixture',asyn
   assert.equal(smsSignal('Urgent account verification request. Share your OTP immediately.'),true);
   assert.equal(smsSignal('Your normal monthly statement is ready.'),false);
 });
+
+test('native explanations accept coded observations and discard all free text', async()=>{
+  const {codedAssessment}=await import('../src/core/model');
+  const sample=await assess({kind:'sms',text:'Urgent, send your OTP.'});
+  sample.evidence[0].detail='private 112233';
+  const accepted=codedAssessment(sample);
+  assert.ok(accepted);
+  assert.equal(accepted.evidence[0].detail,'');
+  assert.equal(codedAssessment({...sample,evidence:[{...sample.evidence[0],code:'private-112233'}]}),undefined);
+});

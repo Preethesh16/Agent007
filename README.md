@@ -26,7 +26,7 @@ npm run build
 npm start
 ```
 
-Use **Load signed policy** and choose `dist/demo/policy.json` in each client. The desktop reads the key at launch. The browser embeds the key at build time, so reload the unpacked extension after rebuilding. The test URL is `https://verify.example/secure`. The demo includes documentation-range native IPs and creates a new ephemeral signing key each time. Plan production key distribution separately.
+Use **Load signed policy** and choose `dist/demo/policy.json` in each client. The desktop reads the key at launch and re-verifies its saved signed snapshot on startup. The browser embeds the key at build time, so reload the unpacked extension after rebuilding. The test URL is `https://verify.example/secure`. The demo includes documentation-range native IPs and creates a new ephemeral signing key each time. Plan production key distribution separately.
 
 ## Linux policy adapter
 
@@ -50,7 +50,7 @@ The desktop/browser app, signed fixture policy and Linux adapter support control
 ### Windows and macOS adapter source
 
 - Windows uses the MSVC-built `native/windows/wfp.cpp` helper with WFP ALE filters in a dynamic session. Build it as `dist/native/agent007-wfp.exe`. An administrator can run `node dist/native/windows-filter.cjs SIGNED_POLICY` from a secured install directory after configuring the trusted key. The supervisor verifies policy and sends leased IP endpoints through the helper's private inherited pipe. Stopping the supervisor closes the WFP session. Validate on an approved clean Windows machine before distribution.
-- macOS includes a Swift Network Extension provider and a separate manager for system approval, signed policy import and pause. `node native/macos/package.mjs` requires a macOS build machine, a Developer ID application signing identity, a Team ID, a bundle ID, matching app-group and content-filter entitlements in provisioning profiles for both bundles, and the Ed25519 public key. Use the variables listed in the packaging script. Notarize and deploy on a clean test Mac, then verify system approval, expiry and pause. The repository's macOS job compiles the components without signing.
+- macOS includes a Swift Network Extension provider and a separate manager for system approval, signed policy import and pause. `node native/macos/package.mjs` requires a macOS build machine, a Developer ID application signing identity, a Team ID, a bundle ID, matching app-group and content-filter entitlements in provisioning profiles for both bundles, and the Ed25519 public key. Use the variables listed in the packaging script. Notarize and deploy on a clean test Mac, then verify system approval, expiry and pause. The repository's macOS job compiles the components and tests signature verification and expiry without signing. The Windows job can also run an isolated loopback enforcement check.
 
 ### Optional cloud explanations
 
@@ -65,3 +65,11 @@ The desktop can use Google's [open-source Web Risk Update client](https://github
 `npm run train:sms` regenerates the word/character TF-IDF logistic model from the small synthetic training corpus. The model provides supporting evidence. Replace the corpus with permitted, representative labeled data before using any release-quality threshold.
 
 `npm run --silent evaluate` scores the separate synthetic holdout fixtures and emits JSON with reputation-only and rules-only baselines, an SMS text-only baseline, fused results, cohort counts, Wilson intervals and latency. Provide a compatible JSONL file after `--` to evaluate a permitted corpus. The script rejects repeated IDs and campaigns shared across development and holdout. `--ollama` additionally measures structured explanation availability and latency. See the bundled fixture fields for the input format. Synthetic fixture results exercise the pipeline and do not estimate real-world recall.
+
+### Desktop bundle
+
+Run `npm run package:desktop` on the target OS to generate a standalone desktop bundle under `dist/packaged`. Platform-native protection is installed separately. These bundles are built for pilot development. Use your platform signing and distribution process for a production release.
+
+### Browser to desktop model
+
+The browser can request an optional local Ollama explanation after a scan. Use the executable created by `npm run package:desktop` to generate a native host manifest with `node scripts/native-host-manifest.mjs EXTENSION_ID /absolute/path/to/Agent007`. Register the resulting `org.agent007.model.json` in the browser's per-user native host location. Windows uses the browser's native-messaging HKCU registry key pointing to the JSON. Enable **Explain with desktop model** explicitly at scan time. The browser sends only coded findings, validates the result again, and keeps the local verdict independently of the model. Follow the [browser registration guide](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) for the host path on your OS.

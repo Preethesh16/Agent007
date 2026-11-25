@@ -1,3 +1,4 @@
+import { modelPreview } from '../core/model';
 import type { Assessment } from '../core/scan';
 import { byId, content, kind, render, task } from '../ui/render';
 type State={enabled:boolean;policy:boolean;active:number};
@@ -5,6 +6,25 @@ async function request<T>(message:unknown):Promise<T>{
   const reply=await chrome.runtime.sendMessage(message);
   if(!reply?.ok) throw new Error(reply?.error??'Extension worker unavailable.');
   return reply.result as T;
+}
+function showResult(result:Assessment) {
+  render(result);
+  if(!result.evidence.length) return;
+  const button=document.createElement('button');
+  button.type='button';button.className='secondary';button.textContent='Explain with desktop model';
+  button.addEventListener('click',()=>{
+    const permission=chrome.permissions.request({permissions:['nativeMessaging']});
+    void task(button,async()=>{
+      if(!(await permission)) throw new Error('Desktop model permission was declined.');
+      try {
+        const model=await request<NonNullable<Assessment['model']>>({
+          type:'explain',assessment:{...modelPreview(result),action:result.action},
+        });
+        if(button.isConnected) render({...result,model});
+      } catch { throw new Error('Desktop model unavailable. The local result is still shown.'); }
+    });
+  });
+  byId('result').append(button);
 }
 async function showStatus(){
   const s=await request<State>({type:'status'});
@@ -18,11 +38,11 @@ byId('scan-form').addEventListener('submit',event=>{
   event.preventDefault();
   void task(byId('scan'),async()=>{
     const type=kind();
-    render(await request<Assessment>({type:'scan',request:type==='url'?{kind:type,url:content()}:{kind:type,text:content()}}));
+    showResult(await request<Assessment>({type:'scan',request:type==='url'?{kind:type,url:content()}:{kind:type,text:content()}}));
   });
 });
 for(const [control,type] of [['page','page'],['webmail','email']]) byId(control).addEventListener('click',()=>
-  void task(byId(control),async()=>render(await request<Assessment>({type}))));
+  void task(byId(control),async()=>showResult(await request<Assessment>({type}))));
 byId('background').addEventListener('change',()=>{
   const input=byId<HTMLInputElement>('background');
   const enabled=input.checked;
@@ -45,5 +65,5 @@ byId('policy-file').addEventListener('change',()=>void task(byId('policy'),async
 document.body.style.minWidth='390px';
 void task(byId('policy'),async()=>{
   await showStatus();
-  const latest=await request<Assessment|undefined>({type:'latest'}); if(latest) render(latest);
+  const latest=await request<Assessment|undefined>({type:'latest'}); if(latest) showResult(latest);
 });

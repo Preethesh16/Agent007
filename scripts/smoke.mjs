@@ -4,11 +4,24 @@ import { mkdtemp, cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { execFileSync, spawn } from 'node:child_process';
 import { _electron, chromium } from 'playwright';
+import electronPath from 'electron';
 
 const temporary = await mkdtemp(join(tmpdir(),'agent007-smoke-'));
-const server = createServer((_req,res)=>{
+const server = createServer(async (req,res)=>{
+  if(req.method==='POST'&&req.url==='/api/chat') {
+    const chunks=[];
+    for await(const chunk of req) chunks.push(chunk);
+    const modelRequest=Buffer.concat(chunks).toString('utf8');
+    if(modelRequest.includes('fixture-secret-740') || !modelRequest.includes('payment_request')) {
+      res.writeHead(400).end();return;
+    }
+    res.writeHead(200,{'content-type':'application/json'});
+    res.end(JSON.stringify({message:{content:JSON.stringify({evidenceIds:['E1'],action:'verify_payment'})}}));
+    return;
+  }
   res.setHeader('content-type','text/html');
   res.end('<!doctype html><title>Demo Bank</title><h1>Demo Bank verify account</h1><form><input type="password" value="fixture-secret-740"></form>');
 });
@@ -81,12 +94,32 @@ try {
     await popup.locator('#background').uncheck();
     await popup.getByText(/Manual scans ready/).waitFor();
     await target.goto(url);
-    console.log('Browser smoke passed: scan, signed URL block, page warning and pause.');
+    const webmail=[
+      {href:'https://mail.google.com/mail/u/0/#agent007-fixture',
+        html:'<article class="adn"><span class="gD" email="notice@demo.example">Demo Bank</span><div class="a3s aiL">Demo Bank: Verify your account immediately. <a href="https://mismatch-gmail.example/verify">https://demobank.example/</a></div></article>'},
+      {href:'https://outlook.live.com/mail/0/agent007-fixture',
+        html:'<article data-testid="message-body">Demo Bank: Verify your account immediately. <a href="https://mismatch-outlook.example/verify">https://demobank.example/</a></article>'},
+    ];
+    for(const fixture of webmail){
+      const origin=new URL(fixture.href).origin;
+      await browser.route(origin+'/**',route=>route.fulfill({status:200,contentType:'text/html',body:fixture.html}));
+      await target.goto(fixture.href);
+      await worker.evaluate(async origin=>{
+        const find=chrome.tabs.query.bind(chrome.tabs);
+        const results=await find({url:origin+'/*'});
+        chrome.tabs.query=async filters=>filters.active&&filters.currentWindow?results:find(filters);
+      },origin);
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
+      await popup.getByText(fixture.href.includes('gmail') || origin.includes('google')?'Controlling domain: mismatch-gmail.example':'Controlling domain: mismatch-outlook.example').waitFor();
+    }
+    console.log('Browser smoke passed: scan, signed URL block, page warning, pause and browser mail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
-    const args=[resolve('.'),'--user-data-dir='+join(temporary,'electron'),'--disable-gpu'];
+    const executablePath=process.env.AGENT007_PACKAGED_EXECUTABLE;
+    const args=[...(executablePath?[]:[resolve('.')]),'--user-data-dir='+join(temporary,'electron'),'--disable-gpu'];
     if(process.platform==='linux') args.push('--ozone-platform=x11');
-    electron=await _electron.launch({args,env:{...process.env,AGENT007_POLICY_KEY:key}});
+    electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key}});
     const win=await electron.firstWindow();
     await win.locator('#kind').selectOption('sms');
     await win.locator('#text').fill('Urgent! Demo Bank, verify your account immediately at https://lookalike.example/');
@@ -103,6 +136,34 @@ try {
     assert.equal(await win.getByRole('button',{name:'Confirm and open'}).count(),0);
     console.log('Desktop smoke passed: scan, signed policy import and verified Check and open.');
     await electron.close(); electron=undefined;
+    electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key}});
+    const relaunched=await electron.firstWindow();
+    await relaunched.getByText('Signed policy active for desktop checks.').waitFor();
+    await relaunched.locator('#text').fill(url);
+    await relaunched.locator('#check-open').click();
+    await relaunched.getByRole('heading',{name:'Verified threat'}).waitFor();
+    await electron.close(); electron=undefined;
+
+    const payload=Buffer.from(JSON.stringify({type:'explain',assessment:{
+      verdict:'suspicious',action:'verify_payment',coverage:{content:'observed'},
+      evidence:[{id:'E1',source:'email',code:'payment_request',detail:'fixture-secret-740'}],
+    }}));
+    const frame=Buffer.alloc(4);frame.writeUInt32LE(payload.length);
+    const child=spawn(executablePath??electronPath,[...args,'--native-host'],
+      {env:{...process.env,AGENT007_OLLAMA_PORT:String(server.address().port)},stdio:['pipe','pipe','pipe']});
+    try {
+      const output=[];child.stdout.on('data',chunk=>output.push(chunk));
+      child.stderr.resume();
+      const closed=once(child,'close');
+      child.stdin.end(Buffer.concat([frame,payload]));
+      const timer=setTimeout(()=>child.kill(),8000);
+      const [exit]=await closed;clearTimeout(timer);
+      assert.equal(exit,0);
+      const data=Buffer.concat(output);
+      assert.equal(data.readUInt32LE(0),data.length-4);
+      assert.deepEqual(JSON.parse(data.subarray(4).toString()),{ok:true,model:{evidenceIds:['E1'],action:'verify_payment'}});
+      console.log('Native messaging smoke passed: framed IPC, redacted model request and allowlisted response.');
+    } finally {if(child.exitCode===null&&child.signalCode===null) child.kill();}
   }
   await browserTest?.();
 } finally {

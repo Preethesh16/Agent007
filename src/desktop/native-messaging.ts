@@ -1,7 +1,7 @@
-import type { Assessment } from '../core/scan';
+import { codedAssessment, explainLocally } from '../core/model';
 const MAX_FRAME = 128 * 1024;
 
-export function connectNativeHost(scan: (value: unknown) => Promise<Assessment>) {
+export function connectNativeHost(onClose: () => void) {
   let buffer = Buffer.alloc(0);
   let queue = Promise.resolve();
   let pending = 0;
@@ -11,6 +11,7 @@ export function connectNativeHost(scan: (value: unknown) => Promise<Assessment>)
     size.writeUInt32LE(payload.length);
     process.stdout.write(Buffer.concat([size,payload]));
   };
+  process.stdin.once('close',()=>void queue.then(()=>process.stdout.write('',onClose)));
   process.stdin.on('data', (chunk: Buffer) => {
     buffer = Buffer.concat([buffer,chunk]);
     while (buffer.length >= 4) {
@@ -23,10 +24,12 @@ export function connectNativeHost(scan: (value: unknown) => Promise<Assessment>)
       queue = queue.then(async () => {
         try {
           const message = JSON.parse(frame.toString('utf8'));
-          if (message?.type !== 'scan') throw new Error('Unsupported request.');
-          send({ok:true, assessment:await scan(message.request)});
+          if (message?.type !== 'explain') throw new Error('Unsupported request.');
+          const assessment=codedAssessment(message.assessment);
+          if(!assessment) throw new Error('Invalid coded observations.');
+          send({ok:true, model:await explainLocally(assessment,fetch,Number(process.env.AGENT007_OLLAMA_PORT??11434))});
         } catch {
-          send({ok:false,error:'Unable to scan this input.'});
+          send({ok:false,error:'Desktop model explanation unavailable.'});
         } finally { pending--; }
       });
     }

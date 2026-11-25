@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { MAX_MIME, parseEmail } from '../core/email';
 import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../core/model';
@@ -34,11 +34,23 @@ const allowedScan = async (request: unknown, useModel = false) => {
   if (!isScanRequest(request)) throw new Error('Invalid scan request.');
   const assessment = await assess(request,policyLookup);
   if (useModel) {
-    try { assessment.model = await explainLocally(assessment); }
+    try { assessment.model = await explainLocally(assessment,fetch,Number(process.env.AGENT007_OLLAMA_PORT??11434)); }
     catch { /* The local assessment remains valid. */ }
   }
   return assessment;
 };
+
+const policyFile = () => join(app.getPath('userData'),'signed-policy.json');
+async function restorePolicy() {
+  try {
+    const file=policyFile();
+    if((await stat(file)).size>768_256) return;
+    const signed=JSON.parse(await readFile(file,'utf8'));
+    const next=await verifyPolicy(signed,trustedKey,0);
+    if(next.expiresAt>Date.now()) policy=next;
+    policyVersion=next.version;
+  } catch { /* A missing, expired or invalid saved snapshot leaves reputation unavailable. */ }
+}
 
 function show() {
   if (!window || window.isDestroyed()) {
@@ -80,14 +92,24 @@ ipcMain.handle('cloud-explain',async (event, code: unknown) => {
   const model=await explainInCloud(endpoint,ticket.result).catch(()=>undefined);
   return { ...ticket.result, model:model??ticket.result.model };
 });
+ipcMain.handle('policy-status',event=>{sender(event);return Boolean(policy && policy.expiresAt>Date.now());});
 ipcMain.handle('load-policy', async event => {
   sender(event);
   const result = await dialog.showOpenDialog(window!, {properties:['openFile'], filters:[{name:'Signed policy', extensions:['json']}]});
   if (result.canceled) return null;
   const file = result.filePaths[0];
   if ((await stat(file)).size > 768_256) throw new Error('Policy file is too large.');
-  const next = await verifyPolicy(JSON.parse(await readFile(file,'utf8')), trustedKey);
+  const raw=await readFile(file,'utf8');
+  if(Buffer.byteLength(raw)>768_256) throw new Error('Policy file is too large.');
+  const next = await verifyPolicy(JSON.parse(raw), trustedKey);
   if (next.version <= policyVersion) throw new Error('Policy version is not newer.');
+  const destination=policyFile();
+  const pending=destination+'.'+crypto.randomUUID();
+  await mkdir(app.getPath('userData'),{recursive:true});
+  try {
+    await writeFile(pending,raw,{mode:0o600,flag:'wx'});
+    await rename(pending,destination);
+  } finally {await rm(pending,{force:true});}
   policy = next;
   policyVersion = next.version;
   return basename(file);
@@ -114,14 +136,15 @@ ipcMain.handle('open', async (event, code: unknown) => {
   await shell.openExternal(target.url);
 });
 
-if (process.argv.includes('--native-host')) {
-  connectNativeHost(allowedScan);
+if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-extension:\/\/[a-p]{32}\/$/.test(arg))) {
+  connectNativeHost(() => app.exit(Number(process.exitCode ?? 0)));
 } else {
   const primary = app.requestSingleInstanceLock();
   if (!primary) app.quit();
   else {
     app.on('second-instance', show);
-    app.whenReady().then(() => {
+    app.whenReady().then(async () => {
+      await restorePolicy();
       show();
       globalShortcut.register('CommandOrControl+Shift+7', show);
       try {
