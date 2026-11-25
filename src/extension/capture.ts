@@ -44,8 +44,25 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
   if(!root) return;
   const sensitiveSelector='input[type=password],input[autocomplete="one-time-code"],input[autocomplete="cc-number"],input[autocomplete="current-password"]';
   const fields = Array.from(root.querySelectorAll<HTMLInputElement>(sensitiveSelector))
-    .filter(field=>field.getClientRects().length).slice(0,8);
-  const formActions=fields.flatMap(field=>field.form && field.form.action.length<=4096?[field.form.action]:[]);
+    .filter(field=>visible(field)&&!field.matches(':disabled')).slice(0,8);
+  const forms=new Set(fields.flatMap(field=>field.form?[field.form]:[]));
+  const actions=new Set<string>();
+  const addAction=(element:Element,attribute:string)=>{
+    const raw=Element.prototype.getAttribute.call(element,attribute)?.trim();
+    try {
+      const action=raw?new URL(raw,document.baseURI).href:location.href;
+      if(action.length<=4096) actions.add(action);
+    } catch { /* The browser cannot resolve this action URL. */ }
+  };
+  for(const form of forms) addAction(form,'action');
+  if(forms.size) {
+    const submitters=root.querySelectorAll<HTMLButtonElement|HTMLInputElement>('button[formaction],input[formaction]');
+    for(const control of submitters) {
+      if(actions.size>=8) break;
+      if(control.form&&forms.has(control.form)&&['submit','image'].includes(control.type)
+        &&visible(control)&&!control.matches(':disabled')) addAction(control,'formaction');
+    }
+  }
   const pageText=cap([document.title,selection,root.innerText.slice(0,15_000)].filter(Boolean).join('\n'));
-  return {kind:'website',url:cap(location.href,4096),text:pageText,formActions,sensitiveForm:!!fields.length};
+  return {kind:'website',url:cap(location.href,4096),text:pageText,formActions:[...actions],sensitiveForm:!!fields.length};
 }

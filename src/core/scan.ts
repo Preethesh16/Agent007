@@ -26,10 +26,13 @@ export type Reputation = {state: Coverage; match: boolean; expiresAt?:number};
 export type Lookup = (url: string) => Reputation | Promise<Reputation>;
 export const activeReputationMatch=(result:Reputation,now=Date.now())=>
   result.state==='observed'&&result.match&&(result.expiresAt===undefined||result.expiresAt>now);
-type Brand = {name: string; aliases: RegExp; domains: string[]};
+type Brand = {name: string; aliases: RegExp; domains: string[]; delegatedForms?: {page:string; action:string}[]};
 const brands: Brand[] = [
-  {name: 'Demo Bank', aliases: /\bdemo bank\b/i, domains: ['demobank.example']},
-  {name: 'State Bank of India', aliases: /\b(?:state bank of india|sbi)\b/i, domains: ['sbi.co.in', 'onlinesbi.sbi']},
+  {name: 'Demo Bank', aliases: /\bdemo bank\b/i, domains: ['demobank.example'], delegatedForms:[
+    {page:'https://demobank.example/login',action:'https://login.demo-idp.example/session'},
+  ]},
+  {name: 'State Bank of India', aliases: /\b(?:state bank of india|sbi)\b/i,
+    domains: ['sbi.bank.in', 'sbi.co.in', 'bank.sbi', 'onlinesbi.sbi']},
   {name: 'India Post', aliases: /\bindia post\b/i, domains: ['indiapost.gov.in']},
   {name: 'NPCI', aliases: /\b(?:npci|national payments corporation of india)\b/i, domains: ['npci.org.in']},
 ];
@@ -102,6 +105,8 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
     }
   };
   const coverage: Assessment['coverage'] = {};
+  const website = request.kind==='website';
+  const primaryPage = parseTarget(request.url ?? '');
   const body = (request.text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
   const identity = [request.from ?? '',body].join(' ');
   const brand = brands.find(b => b.aliases.test(identity));
@@ -129,10 +134,10 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
     if (request.qrCount) add('attachment_qr', 'email', 'A QR code was decoded from a supported attached image.');
   }
   coverage.content = body ? 'observed' : 'unavailable';
-  if (request.kind === 'website') coverage.page = 'observed';
+  if (website) coverage.page = 'observed';
   if (request.sensitiveForm) add('sensitive_form', 'website', 'The visible page contains a sensitive input field.');
 
-  const textUrls = body.match(/https?:\/\/[^\s<>"']+/giu) ?? [];
+  const textUrls = website ? [] : body.match(/https?:\/\/[^\s<>"']+/giu) ?? [];
   const urls = [request.url, ...(request.links ?? []).map(l => l.url), ...(request.formActions ?? []),
     ...textUrls.map(url => url.replace(/[.,);!?]+$/u, ''))];
   const targets = new Map<string, NonNullable<ReturnType<typeof parseTarget>>>();
@@ -144,7 +149,13 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   const limited = [...targets.values()].slice(0, MAX_TARGETS);
   coverage.destinations = targets.size > MAX_TARGETS || urls.some(u => u && !parseTarget(u))
     ? 'unavailable' : limited.length ? 'observed' : 'unavailable';
-  const primary = parseTarget(request.url ?? '') ?? limited[0];
+  const primary = primaryPage ?? limited[0];
+  const formTargets = new Set((request.formActions ?? []).flatMap(action=>{
+    const parsed=parseTarget(action);
+    return parsed?[parsed.url]:[];
+  }));
+  const delegatedForm = (target:NonNullable<ReturnType<typeof parseTarget>>) => website && request.sensitiveForm
+    && brand?.delegatedForms?.some(pair=>pair.page===primaryPage?.url&&pair.action===target.url);
   const plainMessage = request.kind==='sms'||request.kind==='message';
   const smsLures = plainMessage ? smsLureEvidence(body, limited.length>0,
     !!brand && targets.size>0 && [...targets.values()].every(target=>brand.domains.includes(target.domain))) : [];
@@ -161,7 +172,8 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
       if(cue) add('url_sensitive_route','url','The URL uses sign-in, verification or payment wording.');
       if(cue||request.sensitiveForm||account||payment) corroboratedLookalike=true;
     }
-    if (brand && !brand.domains.includes(target.domain)) {
+    const pageOrForm = !website || target.url===primaryPage?.url || formTargets.has(target.url);
+    if (brand && pageOrForm && !brand.domains.includes(target.domain) && !delegatedForm(target)) {
       brandMismatch = true;
       add('brand_mismatch','url', `${target.domain} is outside the configured domains for ${brand.name}.`);
     }
@@ -174,9 +186,8 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
       add('link_label_mismatch','url', `Link displays ${displayed.domain} but targets ${actual.domain}.`);
     }
   }
-  for (const action of request.formActions ?? []) {
-    const target = parseTarget(action);
-    if (primary && target && targets.has(target.url) && limited.includes(targets.get(target.url)!) && primary.domain !== target.domain) {
+  for (const target of limited) {
+    if (primary && formTargets.has(target.url) && primary.domain !== target.domain && !delegatedForm(target)) {
       externalForm = true;
       add('form_destination','website', `A form points to ${target.domain}, a different controlling domain.`);
     }
@@ -191,10 +202,11 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
       &&(!result.match||activeReputationMatch(result,decidedAt))) ? 'observed' : 'unavailable';
   const confirmed = results.filter(x => activeReputationMatch(x.result,decidedAt));
   for (const {target} of confirmed) add('verified_url', 'url', `A verified threat rule matches a URL on ${target.domain}.`);
-  const finding = (account && (brandMismatch || mismatch || labelMismatch || pressure))
+  const messageContext = !website || request.sensitiveForm;
+  const finding = (messageContext && ((account && (brandMismatch || mismatch || labelMismatch || pressure))
     || (payment && (mismatch || brandMismatch || labelMismatch || pressure))
-    || install && (pressure || brandMismatch)
-    || smsLures.length>0 || change || smsModel && (account || payment || install)
+    || install && (pressure || brandMismatch) || change))
+    || smsLures.length>0 || smsModel && (account || payment || install)
     || corroboratedLookalike || labelMismatch || Boolean(request.sensitiveForm && (brandMismatch || externalForm));
   const insufficient = !body && !primary && !request.sensitiveForm
     || request.kind === 'url' && !primary

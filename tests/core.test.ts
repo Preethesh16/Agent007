@@ -31,6 +31,26 @@ test('benign OTP notice and verified-domain bank login do not raise suspicion', 
     sensitiveForm:true,formActions:['https://demobank.example/login']}, noMatch);
   assert.equal(page.verdict,'no_clear_indicators');
 });
+test('website checks distinguish official banking domains, delegated forms, and prose',async()=>{
+  for(const url of ['https://retail.sbi.bank.in/login','https://bank.sbi/login','https://retail.onlinesbi.sbi/login']){
+    const result=await assess({kind:'website',url,text:'State Bank of India · Enter your password',sensitiveForm:true},noMatch);
+    assert.equal(result.verdict,'no_clear_indicators');
+    assert.ok(!result.evidence.some(item=>item.code==='brand_mismatch'));
+  }
+  const delegated:ScanRequest={kind:'website',url:'https://demobank.example/login',text:'Demo Bank sign in',
+    sensitiveForm:true,formActions:['https://login.demo-idp.example/session']};
+  assert.equal((await assess(delegated,noMatch)).verdict,'no_clear_indicators');
+  assert.equal((await assess({...delegated,url:'https://different.example/login'},noMatch)).verdict,'suspicious');
+  assert.equal((await assess({...delegated,formActions:[...delegated.formActions!,'https://unexpected.example/session']},noMatch)).verdict,'suspicious');
+  assert.equal((await assess(delegated,url=>({state:'observed',match:url===delegated.formActions?.[0]}))).verdict,'verified_threat');
+  const consulted:string[]=[];
+  const article=await assess({kind:'website',url:'https://news.example/article',
+    text:'Demo Bank warns about the scam “verify your account immediately” at https://demobank-verify.example/login.'},url=>{
+    consulted.push(url);return noMatch();
+  });
+  assert.equal(article.verdict,'no_clear_indicators');
+  assert.deepEqual(consulted,['https://news.example/article']);
+});
 test('standalone credential safety advice does not hide a separate request for the code',async()=>{
   const advisory='Do not share your account password or OTP. Our bank will never ask.';
   const safe=await assess({kind:'sms',text:advisory},noMatch);
