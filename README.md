@@ -96,3 +96,9 @@ node native/macos/package.mjs
 ```
 
 For the last command, configure `AGENT007_MAC_SIGN_IDENTITY`, `AGENT007_MAC_TEAM_ID`, `AGENT007_MAC_BUNDLE_ID`, `AGENT007_MAC_APP_PROFILE`, and `AGENT007_MAC_PROVIDER_PROFILE` for the authorized Apple developer team. Install the resulting manager app in Applications, launch it, choose **Load signed policy**, and follow the system approval prompt. The demo policy verifies the workflow with documentation-range endpoints. To confirm actual traffic blocking, repeat with a signed rule for an independently reachable, dedicated endpoint owned by the test team, and verify another reachable endpoint still works. Check that pause restores the fixture connection and that an expired rule no longer blocks. [Apple system extensions](https://developer.apple.com/system-extensions/) · [Apple Network Extension deployment](https://developer.apple.com/documentation/technotes/tn3134-network-extension-provider-deployment)
+
+### Prepare a signed policy for a controlled endpoint
+
+The team member who owns the signing key uses `npm run --silent sign:policy -- POLICY_JSON PRIVATE_KEY_PEM NEW_OUTPUT_JSON`. The new output is the signed policy. Standard output contains the public key for `AGENT007_POLICY_KEY`. Keep the private key in the operator's control and provide the tester with the public key and signed policy.
+
+The input fields are `version`, `expiresAt`, and `rules`. Use a positive integer version that increases with each policy change and use Unix milliseconds for snapshot and rule expiry. A rule has `kind` (`ip` or `url`), `target` (an individual IPv4/IPv6 address or a canonical HTTP(S) URL), `expiresAt`, and `source` describing provenance. For the Mac blocking check, use an IP rule for a reachable test endpoint dedicated to the team. A short expiry allows you to verify both blocking and expiry without changing production traffic.

@@ -14,7 +14,8 @@
     "demo:policy": "node scripts/demo-policy.mjs",
     "train:sms": "tsx scripts/train-sms.ts",
     "evaluate": "tsx scripts/evaluate.ts",
-    "package:desktop": "node scripts/package-desktop.mjs"
+    "package:desktop": "node scripts/package-desktop.mjs",
+    "sign:policy": "tsx scripts/sign-policy.ts"
   },
   "dependencies": {
     "jsqr": "1.4.0",
