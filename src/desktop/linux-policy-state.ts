@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readlink, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-type PolicyFloor = {version:number;digest:string};
+import { nextPolicyFloor, parsePolicyFloor, type PolicyFloor } from './policy-floor';
 
 async function takeLinuxLock(path:string,busy:string) {
   const lock=await open(path,constants.O_RDWR|constants.O_CREAT|constants.O_NOFOLLOW|constants.O_NONBLOCK,0o600);
@@ -61,25 +61,19 @@ export async function readPolicyFile(path:string, limit:number, requireRoot:bool
 }
 
 export async function acceptLinuxPolicy(path:string, version:number, signedPayload:string) {
-  const digest=createHash('sha256').update(Buffer.from(signedPayload,'base64')).digest('hex');
   let previous:PolicyFloor|undefined;
   try {
-    previous=JSON.parse(await readPolicyFile(path,512,true));
-    if(!previous||!Number.isSafeInteger(previous.version)||previous.version<1||typeof previous.digest!=='string'||!/^[a-f0-9]{64}$/.test(previous.digest)) {
-      throw new Error('Invalid Linux policy version state.');
-    }
+    previous=parsePolicyFloor(await readPolicyFile(path,512,true));
   } catch(error) {
     if((error as NodeJS.ErrnoException).code!=='ENOENT') throw error;
   }
-  if(previous) {
-    if(version<previous.version||version===previous.version&&digest!==previous.digest) throw new Error('Policy replay rejected.');
-    if(version===previous.version) return;
-  }
+  const next=nextPolicyFloor(previous,version,signedPayload);
+  if(!next) return;
   const pending=path+'.'+randomUUID();
   const file=await open(pending,'wx',0o600);
   try {
     try {
-      await file.writeFile(JSON.stringify({version,digest}));
+      await file.writeFile(JSON.stringify(next));
       await file.sync();
     } finally {await file.close();}
     await rename(pending,path);

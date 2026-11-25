@@ -95,6 +95,7 @@ int main() {
         HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
         if (GetFileType(input) != FILE_TYPE_PIPE) throw std::runtime_error("Start Agent007 using its signed-policy supervisor.");
         Engine engine;
+        std::cout << "Agent007 WFP session ready\n" << std::flush;
         std::vector<Endpoint> active, pending;
         std::string buffer;
         bool inFrame = false;
