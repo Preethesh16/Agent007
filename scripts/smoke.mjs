@@ -470,7 +470,7 @@ try {
     await browser.route(dynamicPage,route=>route.fulfill({contentType:'text/html',body:'<main>Merchant checkout</main>'}));
     await target.goto(dynamicPage);
     await target.locator('main').evaluate((main,fixtureUrl)=>{
-      main.innerHTML='<form action="/process"><input autocomplete="cc-number"><button>Pay</button></form>';
+      main.innerHTML='<form method="post" action="/process"><input autocomplete="cc-number"><button>Pay</button></form>';
       main.querySelector('form').action=fixtureUrl;
     },url);
     await warning.getByText('Agent007: verified threat').waitFor();
@@ -502,11 +502,11 @@ try {
     assert.equal(await activePageAlert(target.url()),'');
     const verifiedForm=origin+'/verified-form';
     await browser.route(verifiedForm,route=>route.fulfill({contentType:'text/html',body:
-      `<form action="${url}"><input type="password"></form>`}));
+      `<form method="get" action="${url}"><input type="password" name="password" value="private-query-fixture"></form>`}));
     const expiringForm=origin+'/expiring-form';
     const expiringAction='https://short-lived-fixture.example/submit';
     await browser.route(expiringForm,route=>route.fulfill({contentType:'text/html',body:
-      `<form action="${expiringAction}"><input type="password"></form>`}));
+      `<form method="post" action="${expiringAction}"><input type="password"></form>`}));
     const policyBody=JSON.parse(raw.toString());
     const temporaryPolicy=Buffer.from(JSON.stringify({...policyBody,rules:[...policyBody.rules,{
       kind:'url',target:expiringAction,expiresAt:Date.now()+6500,source:'controlled open form expiry',
@@ -529,6 +529,8 @@ try {
     assert.equal(target.url(),expiringForm);
     await worker.evaluate(signedPolicy=>chrome.storage.local.set({signedPolicy}),envelope);
     await target.goto(verifiedForm);
+    await assert.rejects(warning.waitFor({timeout:850}),{name:'TimeoutError'});
+    await target.locator('form').evaluate(form=>form.method='post');
     await warning.getByText('Agent007: verified threat').waitFor();
     await popup.bringToFront();
     await popup.locator('#background').uncheck();

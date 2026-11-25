@@ -59,29 +59,39 @@ export function projectWebsite(url:string,html:string):ScanRequest {
     return id===undefined?control.form:forms.get(id);
   };
   const observedForms=new Set(fields.slice(0,8).map(owner).filter(form=>form!==undefined));
-  const formActions=new Set<string>();
+  const actions=new Map<string,boolean>();
   let destinationsIncomplete=url.length>MAX_URL||fields.length>8;
-  const add=(node:Node,name:string)=>{
+  let getActionSeen=false;
+  const add=(node:Node,name:string,exact:boolean)=>{
+    if(!exact) getActionSeen=true;
     const raw=attribute(node,name)?.trim();
     try {
       const target=raw?new URL(raw,base).href:url;
-      if(formActions.has(target)) return;
-      if(target.length<=MAX_URL&&formActions.size<8) formActions.add(target);
+      if(actions.has(target)){if(exact) actions.set(target,true);return;}
+      if(target.length<=MAX_URL&&actions.size<8) actions.set(target,exact);
       else destinationsIncomplete=true;
     } catch { destinationsIncomplete=true; }
   };
-  const dialogMethod=(node:Node,name:string)=>attribute(node,name)?.toLowerCase()==='dialog';
-  for(const form of observedForms) if(!dialogMethod(form,'method')) add(form,'action');
+  const method=(node:Node,name:string)=>{
+    const value=attribute(node,name)?.toLowerCase();
+    return value==='post'||value==='dialog'?value:'get';
+  };
+  for(const form of observedForms){
+    const submission=method(form,'method');
+    if(submission!=='dialog') add(form,'action',submission==='post');
+  }
   for(const control of submitted){
     const form=owner(control);
     if(!form||!observedForms.has(form)) continue;
-    const dialog=attribute(control.node,'formmethod')===undefined
-      ?dialogMethod(form,'method'):dialogMethod(control.node,'formmethod');
-    if(dialog) continue;
-    if(attribute(control.node,'formaction')!==undefined) add(control.node,'formaction');
-    else add(form,'action');
+    const submission=attribute(control.node,'formmethod')===undefined
+      ?method(form,'method'):method(control.node,'formmethod');
+    if(submission==='dialog') continue;
+    if(attribute(control.node,'formaction')!==undefined) add(control.node,'formaction',submission==='post');
+    else add(form,'action',submission==='post');
   }
+  const formActions=[...actions].flatMap(([action,exact])=>exact?[action]:[]);
+  const formGetActions=[...actions].flatMap(([action,exact])=>exact?[]:[action]);
   return {kind:'website',url:url.length<=MAX_URL?url:undefined,text:text.join(' ').slice(0,MAX_TEXT),
-    formActions:[...formActions],sensitiveForm:!!fields.length,destinationsIncomplete,
+    formActions,formGetActions,sensitiveForm:!!fields.length,destinationsIncomplete:destinationsIncomplete||getActionSeen,
     pageIncomplete:pageIncomplete||destinationsIncomplete||fields.some(field=>!owner(field))};
 }

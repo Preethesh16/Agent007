@@ -55,6 +55,7 @@ test('website checks distinguish official banking domains, delegated forms, and 
   const delegated:ScanRequest={kind:'website',url:'https://demobank.example/login',text:'Demo Bank sign in',
     sensitiveForm:true,formActions:['https://login.demo-idp.example/session']};
   assert.equal((await assess(delegated,noMatch)).verdict,'no_clear_indicators');
+  assert.equal((await assess({...delegated,formActions:[],formGetActions:delegated.formActions},noMatch)).verdict,'suspicious');
   assert.equal((await assess({...delegated,url:'https://different.example/login'},noMatch)).verdict,'suspicious');
   assert.equal((await assess({...delegated,formActions:[...delegated.formActions!,'https://unexpected.example/session']},noMatch)).verdict,'suspicious');
   assert.equal((await assess(delegated,url=>({state:'observed',match:url===delegated.formActions?.[0]}))).verdict,'verified_threat');
@@ -74,7 +75,7 @@ test('offline website projection excludes hidden fields and observes external su
     +'<button form="login" formaction="https://different.example/submit">Continue</button>'
     +'<div hidden><form action="https://hidden.example/"><input type="password"></form></div>');
   assert.doesNotMatch(JSON.stringify(request),/PRIVATE_FIXTURE|hidden\.example/);
-  assert.deepEqual(request.formActions,['https://demobank.example/forms/submit','https://different.example/submit']);
+  assert.deepEqual(request.formGetActions,['https://demobank.example/forms/submit','https://different.example/submit']);
   assert.equal((await assess(request,noMatch)).verdict,'suspicious');
   const story=projectWebsite('https://news.example/story','<form><input type="password" disabled></form>');
   assert.equal(story.sensitiveForm,false);
@@ -99,7 +100,7 @@ test('website projection recognizes grouped autofill tokens and reports incomple
     +'<iframe srcdoc="<input type=password>"></iframe>');
   assert.equal(request.sensitiveForm,true);
   assert.doesNotMatch(JSON.stringify(request),/PRIVATE_CARD_FIXTURE/);
-  assert.deepEqual(request.formActions,['https://merchant.example/pay','https://different.example/pay']);
+  assert.deepEqual(request.formGetActions,['https://merchant.example/pay','https://different.example/pay']);
   const result=await assess(request,noMatch);
   assert.equal(result.coverage.page,'unavailable');
   assert.equal(result.coverage.destinations,'unavailable');
@@ -118,11 +119,29 @@ test('website form evidence skips dialog-only submissions and observes network m
   assert.equal((await assess(dialogOnly,lookup)).verdict,'no_clear_indicators');
   const network=projection('<button formmethod="post">Submit</button>'
     +`<button formmethod="GET" formaction="${alternate}">Send elsewhere</button>`);
-  assert.deepEqual(network.formActions,[fixture,alternate]);
+  assert.deepEqual(network.formActions,[fixture]);
+  assert.deepEqual(network.formGetActions,[alternate]);
   assert.equal((await assess(network,lookup)).verdict,'verified_threat');
   const defaultNetwork=projectWebsite(page,
     `<form action="/send"><input type="password"><button formmethod="dialog" formaction="${alternate}">Close</button></form>`);
-  assert.deepEqual(defaultNetwork.formActions,['https://merchant.example/send']);
+  assert.deepEqual(defaultNetwork.formGetActions,['https://merchant.example/send']);
+});
+test('a GET form action preserves advisory evidence without guessing the submitted query',async()=>{
+  const page='https://merchant.example/confirm';
+  const markup=`<form action="${fixture}"><input name="credential" value="PRIVATE_FORM_FIXTURE" type="password"></form>`;
+  const request=projectWebsite(page,markup);
+  assert.doesNotMatch(JSON.stringify(request),/PRIVATE_FORM_FIXTURE/);
+  const checked:string[]=[];
+  const lookup=(url:string)=>{
+    checked.push(url);return {state:'observed' as const,match:url===fixture};
+  };
+  const getResult=await assess(request,lookup);
+  assert.deepEqual(checked,[page]);
+  assert.equal(getResult.coverage.destinations,'unavailable');
+  assert.equal(getResult.verdict,'suspicious');
+  assert.ok(getResult.evidence.some(item=>item.code==='form_destination'));
+  const postResult=await assess(projectWebsite(page,markup.replace('<form','<form method="post"')),lookup);
+  assert.equal(postResult.verdict,'verified_threat');
 });
 test('standalone credential safety advice does not hide a separate request for the code',async()=>{
   const advisory='Do not share your account password or OTP. Our bank will never ask.';

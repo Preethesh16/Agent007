@@ -15,7 +15,7 @@ export type Observation = {
 };
 export type ScanRequest = {
   kind: Kind; text?: string; urlText?: string; url?: string; from?: string; fromName?: string; replyTo?: string;
-  links?: {url: string; label?: string}[]; formActions?: string[];
+  links?: {url: string; label?: string}[]; formActions?: string[]; formGetActions?:string[];
   sensitiveForm?: boolean; attachmentCount?: number; qrCount?: number; attachmentQr?:Coverage;
   destinationsIncomplete?:boolean; pageIncomplete?:boolean;
 };
@@ -87,6 +87,9 @@ export function isScanRequest(value: unknown): value is ScanRequest {
         && (l.label === undefined || typeof l.label === 'string' && l.label.length <= 320)))
     && (r.formActions === undefined || Array.isArray(r.formActions) && r.formActions.length <= 8
       && r.formActions.every(v => typeof v === 'string' && v.length <= MAX_URL))
+    && (r.formGetActions === undefined || r.kind==='website'&&Array.isArray(r.formGetActions)
+      && r.formGetActions.length+(r.formActions?.length??0)<=8
+      && r.formGetActions.every(v=>typeof v==='string'&&v.length<=MAX_URL))
     && (r.sensitiveForm === undefined || typeof r.sensitiveForm === 'boolean')
     && (r.attachmentQr === undefined || r.kind==='email' && ['observed','unavailable','error'].includes(r.attachmentQr))
     && [r.attachmentCount, r.qrCount].every(v => v === undefined || Number.isSafeInteger(v) && v >= 0 && v <= 1000);
@@ -150,25 +153,31 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   // Message wording is normalized for heuristics. Exact reputation uses the original URL token.
   const urlText = request.urlText ?? request.text ?? '';
   const textUrls = website ? [] : urlText.match(/https?:\/\/[^\s<>"]+/giu) ?? [];
-  const urls = [request.url, ...(request.links ?? []).map(l => l.url), ...(request.formActions ?? []), ...textUrls];
+  const exactUrls=[request.url, ...(request.links ?? []).map(l => l.url), ...(request.formActions ?? []), ...textUrls];
+  const getActions=request.formGetActions??[];
+  const urls=[...exactUrls,...getActions];
+  const exactTargets=new Set<string>();
   const targets = new Map<string, NonNullable<ReturnType<typeof parseTarget>>>();
-  for (const candidate of urls) {
+  let invalidDestination=false;
+  for (const [index,candidate] of urls.entries()) {
     if (!candidate) continue;
     const parsed = parseTarget(candidate);
-    if (parsed) targets.set(parsed.url, parsed);
+    if(!parsed){invalidDestination=true;continue;}
+    targets.set(parsed.url,parsed);
+    if(index<exactUrls.length) exactTargets.add(parsed.url);
   }
   const limited = [...targets.values()].slice(0, MAX_TARGETS);
-  coverage.destinations = request.destinationsIncomplete || targets.size > MAX_TARGETS || urls.some(u => u && !parseTarget(u))
+  coverage.destinations = request.destinationsIncomplete || getActions.length || targets.size > MAX_TARGETS || invalidDestination
     ? 'unavailable' : limited.length ? 'observed' : 'unavailable';
   const primary = website?primaryPage:primaryPage??limited[0];
-  const formTargets = new Set((request.formActions ?? []).flatMap(action=>{
+  const formTargets = new Set([...(request.formActions??[]),...getActions].flatMap(action=>{
     const parsed=parseTarget(action);
     return parsed?[parsed.url]:[];
   }));
   const insecureForm = website && request.sensitiveForm && primaryPage?.url.startsWith('https:')
     && [...formTargets].some(url=>url.startsWith('http:'));
   if(insecureForm) add('form_downgrade','website','This HTTPS page points a sensitive form to an unencrypted HTTP address.');
-  const delegatedForm = (target:NonNullable<ReturnType<typeof parseTarget>>) => website && request.sensitiveForm
+  const delegatedForm = (target:NonNullable<ReturnType<typeof parseTarget>>) => website && request.sensitiveForm&&exactTargets.has(target.url)
     && brand?.delegatedForms?.some(pair=>pair.page===primaryPage?.url&&pair.action===target.url);
   const plainMessage = request.kind==='sms'||request.kind==='message';
   const smsLures = plainMessage ? smsLureEvidence(body, limited.length>0,
@@ -206,7 +215,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
       add('form_destination','website', `A form points to ${target.domain}, a different controlling domain.`);
     }
   }
-  const results = await Promise.all(limited.map(async target => {
+  const results = await Promise.all(limited.filter(target=>exactTargets.has(target.url)).map(async target => {
     try { return {target, result: await lookup(target.url)}; }
     catch { return {target, result: {state: 'error', match: false} as Reputation}; }
   }));

@@ -151,6 +151,8 @@ The website scanner recognizes payment and credential autofill tokens inside gro
 
 Dialog-only submissions do not contribute a network destination. If a submit button overrides the dialog method with a network method, Agent007 checks the action for that button. [HTML form submission methods](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-attributes)
 
+Agent007 uses GET form actions for domain and transport evidence. The browser builds the final query from form data, so the scan leaves exact GET destination verification unavailable without reading inputs. The page URL and declared POST actions still support exact matching. If the browser later navigates to a signed URL, the separate navigation rule applies. [HTML form submission algorithm](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm)
+
 The [weighted URL audit](research/url-weighted-audit.md) compares separately fitted Kaggle PhiUSIIL and PhreshPhish models on domain-separated and external samples. The fitted candidate is available for research comparisons.
 
 ### Desktop bundle

@@ -69,7 +69,7 @@ try {
   await target.getByRole('heading',{name:'Agent007 blocked navigation'}).waitFor();
   const formUrl=new URL('/form',signedUrl).href;
   await browser.route(formUrl,route=>route.fulfill({contentType:'text/html',body:
-    `<form action="${signedUrl}"><input type="password"></form>`}));
+    `<form method="post" action="${signedUrl}"><input type="password"></form>`}));
   const form=await browser.newPage();
   await form.goto(formUrl);
   const warning=form.locator('#agent007-page-warning').getByRole('alert');

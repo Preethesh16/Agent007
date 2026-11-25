@@ -113,31 +113,38 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
     .filter(field=>field.type!=='hidden'&&!field.matches(':disabled')&&visible(field)
       &&(field.type==='password'||field.autocomplete.toLowerCase().split(/[\t\n\f\r ]+/).some(token=>sensitiveTokens.has(token))));
   const forms=new Set(fields.slice(0,8).flatMap(field=>field.form?[field.form]:[]));
-  const actions=new Set<string>();
+  const actions=new Map<string,boolean>();
   const url=location.href.length<=4096?location.href:undefined;
   let destinationsIncomplete=!url||fields.length>8;
-  const addAction=(element:Element,attribute:string)=>{
+  let getActionSeen=false;
+  const addAction=(element:Element,attribute:string,exact:boolean)=>{
+    if(!exact) getActionSeen=true;
     const raw=Element.prototype.getAttribute.call(element,attribute)?.trim();
     try {
       const action=raw?new URL(raw,document.baseURI).href:location.href;
-      if(actions.has(action)) return;
-      if(action.length<=4096&&actions.size<8) actions.add(action);
+      if(actions.has(action)){if(exact) actions.set(action,true);return;}
+      if(action.length<=4096&&actions.size<8) actions.set(action,exact);
       else destinationsIncomplete=true;
     } catch { destinationsIncomplete=true; }
   };
-  const isDialogMethod=(element:Element,name:string)=>
-    Element.prototype.getAttribute.call(element,name)?.toLowerCase()==='dialog';
-  for(const form of forms) if(!isDialogMethod(form,'method')) addAction(form,'action');
+  const method=(element:Element,name:string)=>{
+    const value=Element.prototype.getAttribute.call(element,name)?.toLowerCase();
+    return value==='post'||value==='dialog'?value:'get';
+  };
+  for(const form of forms){
+    const submission=method(form,'method');
+    if(submission!=='dialog') addAction(form,'action',submission==='post');
+  }
   if(forms.size) {
     const submitters=root.querySelectorAll<HTMLButtonElement|HTMLInputElement>(
       'button[formaction],input[formaction],button[formmethod],input[formmethod]');
     for(const control of submitters) {
       const form=control.form;
       if(!form||!forms.has(form)||!['submit','image'].includes(control.type)||!visible(control)||control.matches(':disabled')) continue;
-      const dialog=control.hasAttribute('formmethod')?isDialogMethod(control,'formmethod'):isDialogMethod(form,'method');
-      if(dialog) continue;
-      if(control.hasAttribute('formaction')) addAction(control,'formaction');
-      else addAction(form,'action');
+      const submission=control.hasAttribute('formmethod')?method(control,'formmethod'):method(form,'method');
+      if(submission==='dialog') continue;
+      if(control.hasAttribute('formaction')) addAction(control,'formaction',submission==='post');
+      else addAction(form,'action',submission==='post');
     }
   }
   const body=root.innerText;
@@ -145,6 +152,8 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
   const pageIncomplete=destinationsIncomplete||fields.some(field=>!field.form)
     ||body.length>15_000||pageText.length>16_384||(selectedText?.length??0)>16_384
     ||Array.from(root.querySelectorAll('iframe')).some(visible);
-  return {kind:'website',url,text:cap(pageText),formActions:[...actions],sensitiveForm:!!fields.length,
-    destinationsIncomplete,pageIncomplete};
+  const formActions=[...actions].flatMap(([action,exact])=>exact?[action]:[]);
+  const formGetActions=[...actions].flatMap(([action,exact])=>exact?[]:[action]);
+  return {kind:'website',url,text:cap(pageText),formActions,formGetActions,sensitiveForm:!!fields.length,
+    destinationsIncomplete:destinationsIncomplete||getActionSeen,pageIncomplete};
 }
