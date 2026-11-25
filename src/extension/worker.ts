@@ -1,7 +1,7 @@
 import { codedAssessment, modelPreview, validateModel } from '../core/model';
 import { assess, isScanRequest, parseTarget, type ScanRequest } from '../core/scan';
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
-import { capture } from './capture';
+import { capture, webmailHosts } from './capture';
 import { showPageWarning } from './warning';
 declare const AGENT007_POLICY_KEY: string;
 const hostScopes=['http://*/*','https://*/*'];
@@ -87,7 +87,7 @@ async function activeTab() {
 }
 async function pageEvidence(tabId:number,mode:'website'|'email') {
   try {
-    const [execution]=await chrome.scripting.executeScript({target:{tabId},func:capture,args:[mode]});
+    const [execution]=await chrome.scripting.executeScript({target:{tabId},func:capture,args:[mode,webmailHosts]});
     if(execution?.result) return {request:execution.result,documentId:execution.documentId};
   } catch { /* The page might be restricted or no longer open. */ }
   throw new Error(mode==='email'?'Select one open webmail message or highlight its text.':'This browser page could not be inspected.');
@@ -186,7 +186,9 @@ chrome.tabs.onUpdated.addListener((id,change,tab)=>{
     void chrome.storage.session.remove('result:'+id);
     void chrome.action.setBadgeText({tabId:id,text:''});
   }
-  if(change.status!=='complete'||!parseTarget(tab.url ?? '')) return;
+  if(change.status!=='complete') return;
+  const target=parseTarget(tab.url??'');
+  if(!target||target.hostname===webmailHosts.gmail||webmailHosts.outlook.includes(target.hostname)) return;
   const navigation={};
   navigations.set(id,navigation);
   void (async()=>{

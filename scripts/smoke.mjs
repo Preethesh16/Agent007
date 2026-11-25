@@ -248,7 +248,67 @@ try {
       await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
       await popup.getByText(fixture.href.includes('gmail') || origin.includes('google')?'Controlling domain: mismatch-gmail.example':'Controlling domain: mismatch-outlook.example').waitFor();
     }
-    console.log('Browser smoke passed: scan, signed URL block, pause and expiry rechecks, policy serialization, advisory page warning and browser mail fixtures.');
+    await popup.locator('#background').check();
+    await popup.getByText(/Browser protection enabled/).waitFor();
+    await worker.evaluate(()=>{
+      const execute=chrome.scripting.executeScript.bind(chrome.scripting);
+      globalThis.agent007BackgroundCaptures=[];
+      chrome.scripting.executeScript=async details=>{
+        if(details.args?.[0]==='website') globalThis.agent007BackgroundCaptures.push(details.target.tabId);
+        return execute(details);
+      };
+    });
+    for(const fixture of webmail){
+      const provider=new URL(fixture.href);
+      const gmail=provider.hostname==='mail.google.com';
+      const body=gmail?'class="a3s aiL"':'data-testid="message-body"';
+      const message=markup=>`<article class="adn"><div ${body}>${markup}</div></article>`;
+      const first=message('<p id="selected-part">The meeting is tomorrow.</p><p>Demo Bank: verify your account immediately. <a href="https://outside.example/verify">https://demobank.example/</a></p>');
+      const second=message('<p id="other-part">The other message contains unrelated details.</p>');
+      const hiddenLink='<a style="visibility:hidden" href="https://hidden.example/verify">https://demobank.example/</a>';
+      const card='<form action="https://external.example/"><input type="password"></form>';
+      const transparentLink='<a style="opacity:0" href="https://transparent.example/verify">https://demobank.example/</a>';
+      const single=message('The meeting is tomorrow.'+hiddenLink+transparentLink+
+        '<span class="gD" email="inside-message@fixture.example">Example signature</span>');
+      await browser.route(provider.origin+'/**',route=>route.fulfill({status:200,contentType:'text/html',
+        body:route.request().url().includes('agent007-single')?single:first+second+card}));
+      await target.goto(provider.origin+'/agent007-thread');
+      const tabId=await worker.evaluate(async origin=>{
+        const find=chrome.tabs.query.bind(chrome.tabs);
+        const results=await find({url:origin+'/*'});
+        chrome.tabs.query=async filters=>filters.active&&filters.currentWindow?results:find(filters);
+        return results[0]?.id;
+      },provider.origin);
+      assert.ok(tabId);
+      await popup.locator('#webmail').click();
+      await popup.getByText(/Select one open webmail message/).waitFor();
+      assert.equal(await popup.locator('#result').isVisible(),false);
+      await target.evaluate(()=>{
+        const range=document.createRange();
+        range.selectNodeContents(document.querySelector('#selected-part'));
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:'No clear indicators in available evidence'}).waitFor();
+      await target.evaluate(()=>{
+        const range=document.createRange();
+        range.setStartBefore(document.querySelector('#selected-part'));
+        range.setEndAfter(document.querySelector('#other-part'));
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      await popup.locator('#webmail').click();
+      await popup.getByText(/Select one open webmail message/).waitFor();
+      assert.equal(await popup.locator('#result').isVisible(),false);
+      await target.goto(provider.origin+'/agent007-single');
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:'No clear indicators in available evidence'}).waitFor();
+      await popup.getByText('Evidence and coverage',{exact:true}).click();
+      await popup.getByText('Sender: unavailable',{exact:true}).waitFor();
+      assert.equal(await worker.evaluate(id=>globalThis.agent007BackgroundCaptures.includes(id),tabId),false);
+    }
+    console.log('Browser smoke passed: scan, signed URL block, pause and expiry rechecks, policy serialization, advisory warnings and scoped webmail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
     const args=[...(executablePath?[]:[resolve('.')]),'--user-data-dir='+join(temporary,'electron'),'--disable-gpu'];

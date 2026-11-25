@@ -45,7 +45,9 @@ function showResult(result:Assessment,generation:number) {
 }
 async function scan(message:unknown){
   const generation=++scanGeneration;
-  document.getElementById('desktop-model-review')?.remove();
+  const result=byId('result');
+  result.replaceChildren();
+  result.hidden=true;
   showResult(await request<Assessment>(message),generation);
 }
 async function showStatus(){
