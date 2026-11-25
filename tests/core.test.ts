@@ -147,3 +147,19 @@ test('native explanations accept coded observations and discard all free text', 
   assert.equal(accepted.evidence[0].detail,'');
   assert.equal(codedAssessment({...sample,evidence:[{...sample.evidence[0],code:'private-112233'}]}),undefined);
 });
+
+test('unlisted lookalike URLs require a corroborating signal and remain advisory',async()=>{
+  for(const url of ['https://demobank.unrelated.example/login', 'https://dmeobank-verify.example/account']){
+    const result=await assess({kind:'url',url});
+    assert.equal(result.verdict,'suspicious');
+    assert.equal(result.coverage.reputation,'unavailable');
+    assert.ok(result.evidence.some(item=>item.code==='brand_domain_lookalike'));
+    assert.ok(result.evidence.some(item=>item.code==='url_sensitive_route'));
+  }
+  const official=await assess({kind:'url',url:'https://demobank.example/login'},noMatch);
+  assert.equal(official.verdict,'no_clear_indicators');
+  assert.ok(!official.evidence.some(item=>item.code==='brand_domain_lookalike'));
+  const bare=await assess({kind:'url',url:'https://demobank-club.example/'},noMatch);
+  assert.equal(bare.verdict,'no_clear_indicators');
+  assert.ok(bare.evidence.some(item=>item.code==='brand_domain_lookalike'));
+});

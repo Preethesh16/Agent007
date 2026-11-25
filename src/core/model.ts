@@ -66,7 +66,7 @@ const verdicts = new Set(['verified_threat','suspicious','no_clear_indicators','
 const actions = new Set(['verify_independently','verify_payment','avoid_destination','review_coverage']);
 const sourceKinds = new Set(['email','sms','website','url','message']);
 const reasons = new Set(['verified_url','account_request','payment_request','sms_text_model','app_request','urgency',
-  'claimed_brand','reply_mismatch','attachments','attachment_qr','sensitive_form','brand_mismatch','link_label_mismatch','form_destination']);
+  'claimed_brand','reply_mismatch','attachments','attachment_qr','sensitive_form','brand_domain_lookalike','url_sensitive_route','brand_mismatch','link_label_mismatch','form_destination']);
 
 export function codedAssessment(value: unknown): Assessment | undefined {
   if (!value || typeof value !== 'object') return;

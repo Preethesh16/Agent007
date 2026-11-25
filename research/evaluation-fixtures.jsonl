@@ -14,3 +14,5 @@
 {"id":"web-article","campaign":"news-logo","language":"en","phase":"holdout","label":"legitimate","request":{"kind":"website","url":"https://news.example/article","text":"Demo Bank opens a branch"}}
 {"id":"web-lookalike","campaign":"website-impersonation","language":"en","phase":"holdout","label":"fraud","request":{"kind":"website","url":"https://demobank.other.example/login","text":"Demo Bank Sign In","sensitiveForm":true,"formActions":["https://other.example/session"]}}
 {"id":"web-no-brand","campaign":"unbranded-funnel","language":"und","phase":"holdout","label":"fraud","request":{"kind":"website","url":"https://first-page.example/login","sensitiveForm":true,"formActions":["https://separate.example/receiver"]}}
+{"id":"url-lookalike-unlisted","campaign":"unlisted-url-brand-lookalike","language":"und","phase":"holdout","label":"fraud","request":{"kind":"url","url":"https://dmeobank-verify.example/account"}}
+{"id":"url-brand-reference","campaign":"legitimate-url-brand-reference","language":"und","phase":"holdout","label":"legitimate","request":{"kind":"url","url":"https://demobank-club.example/about"}}

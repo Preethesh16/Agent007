@@ -159,6 +159,10 @@ try {
     await win.locator('#check-open').click();
     await win.getByRole('heading',{name:'Verified threat'}).waitFor();
     assert.equal(await win.getByRole('button',{name:'Confirm and open'}).count(),0);
+    await win.locator('#text').fill('https://dmeobank-verify.example/account');
+    await win.locator('#check-open').click();
+    await win.getByRole('heading',{name:/Suspicious/}).waitFor();
+    await win.getByRole('button',{name:'Confirm and open'}).waitFor();
     console.log('Desktop smoke passed: scan, signed policy import and verified Check and open.');
     await electron.close(); electron=undefined;
     electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key}});

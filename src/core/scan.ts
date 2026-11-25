@@ -44,6 +44,27 @@ export function parseTarget(value: string) {
   }
 }
 
+// Compare only the bounded hostname against the built-in identity registry.
+function lookalikeBrand(target: NonNullable<ReturnType<typeof parseTarget>>) {
+  const tokens=target.hostname.split(/[.-]/);
+  return brands.find(brand=>!brand.domains.includes(target.domain) && brand.domains.some(domain=>{
+    const expected=domain.split('.')[0];
+    return tokens.some(token=>{
+      if(token===expected) return true;
+      if(expected.length<6||token.length!==expected.length) return false;
+      const index=Array.from(expected).findIndex((character,i)=>character!==token[i]);
+      return index>=0&&index<expected.length-1
+        && token.slice(index,index+2)===expected[index+1]+expected[index]
+        && token.slice(index+2)===expected.slice(index+2);
+    });
+  }));
+}
+
+function authenticationCue(target: NonNullable<ReturnType<typeof parseTarget>>) {
+  const path=new URL(target.url).pathname;
+  return /(?:^|[./_-])(?:login|signin|verify|kyc|password|payment)(?=$|[./_-])/i.test(target.hostname+'/'+path);
+}
+
 export function isScanRequest(value: unknown): value is ScanRequest {
   if (!value || typeof value !== 'object') return false;
   const r = value as ScanRequest;
@@ -123,7 +144,15 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   let brandMismatch = false;
   let labelMismatch = false;
   let externalForm = false;
+  let corroboratedLookalike = false;
   for (const target of limited) {
+    const lookalike=lookalikeBrand(target);
+    if(lookalike) {
+      add('brand_domain_lookalike','url',`${target.domain} resembles a configured domain for ${lookalike.name}.`);
+      const cue=authenticationCue(target);
+      if(cue) add('url_sensitive_route','url','The URL uses sign-in, verification or payment wording.');
+      if(cue||request.sensitiveForm||account||payment) corroboratedLookalike=true;
+    }
     if (brand && !brand.domains.includes(target.domain)) {
       brandMismatch = true;
       add('brand_mismatch','url', `${target.domain} is outside the configured domains for ${brand.name}.`);
@@ -156,7 +185,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
     || (payment && (mismatch || brandMismatch || labelMismatch || pressure))
     || install && (pressure || brandMismatch)
     || change || smsModel && (account || payment || install)
-    || labelMismatch || Boolean(request.sensitiveForm && (brandMismatch || externalForm));
+    || corroboratedLookalike || labelMismatch || Boolean(request.sensitiveForm && (brandMismatch || externalForm));
   const insufficient = !body && !primary && !request.sensitiveForm
     || request.kind === 'url' && !primary
     || request.kind === 'url' && !!primary && coverage.reputation !== 'observed' && !finding;

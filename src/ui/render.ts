@@ -19,7 +19,7 @@ export function render(result: Assessment, open?: () => Promise<void>) {
   add('h2',verdicts[result.verdict]);
   if (result.domain) add('p',`Controlling domain: ${result.domain}`);
   const prioritized = [...result.evidence].sort((a,b) => {
-    const rank = (code: string) => code === 'verified_url' ? 0 : /mismatch|form_destination|payment_request/.test(code) ? 1 : 2;
+    const rank = (code: string) => code === 'verified_url' ? 0 : /mismatch|lookalike|form_destination|payment_request/.test(code) ? 1 : 2;
     return rank(a.code)-rank(b.code);
   });
   const selected = result.model?.evidenceIds.map(id => result.evidence.find(e => e.id === id)!).filter(Boolean);
