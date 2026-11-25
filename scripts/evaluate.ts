@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { assess,isScanRequest,type Assessment,type ScanRequest } from '../src/core/scan';
 import { explainLocally } from '../src/core/model';
+import { highlightedEvidence } from '../src/core/highlights';
 type InputRow={id:string;campaign:string;language:string;phase:'development'|'holdout';label:'legitimate'|'fraud';
-  knownUrls?:string[]; destinationRedacted?:boolean; request:ScanRequest};
-type Outcome={row:InputRow;result:Assessment;rules:Assessment;localMs:number;modelMs?:number;modelUsed:boolean};
+  knownUrls?:string[]; destinationRedacted?:boolean; explanationReasons?:string[][]; request:ScanRequest};
+type Outcome={row:InputRow;result:Assessment;rules:Assessment;localMs:number;modelMs?:number;model?:Assessment['model']};
 
 const args=process.argv.slice(2);
 const custom=args.find(x=>!x.startsWith('--'));
@@ -18,9 +19,15 @@ const rows=input.trim().split('\n').map(line=>JSON.parse(line) as InputRow);
 const ids=new Set<string>();
 const phases=new Map<string,InputRow['phase']>();
 const smsTemplates=new Map<string,InputRow['phase']>();
+function validReasons(value:unknown){
+  return Array.isArray(value)&&value.length>=1&&value.length<=2&&value.every(group=>
+    Array.isArray(group)&&group.length>=1&&group.length<=8&&new Set(group).size===group.length
+    &&group.every(code=>typeof code==='string'&&/^[a-z][a-z0-9_]{1,63}$/.test(code)));
+}
 for(const row of rows){
   if(!row.id||ids.has(row.id)||!row.campaign||!row.language||!['development','holdout'].includes(row.phase)
     ||!['legitimate','fraud'].includes(row.label)||!isScanRequest(row.request)
+    ||row.explanationReasons!==undefined&&!validReasons(row.explanationReasons)
     ||row.destinationRedacted!==undefined&&(typeof row.destinationRedacted!=='boolean'||row.request.kind!=='sms')
     ||row.knownUrls!==undefined&&(!Array.isArray(row.knownUrls)||row.knownUrls.some(u=>typeof u!=='string'))){
     throw new Error('Invalid or duplicate evaluation row.');
@@ -56,7 +63,7 @@ for(const row of rows.filter(r=>r.phase==='holdout')){
   const modelStart=performance.now();
   const attempted=useModel&&result.evidence.length>0;
   const model=attempted?await explainLocally(result,fetch,modelPort).catch(()=>undefined):undefined;
-  outcomes.push({row,result,rules,localMs,modelMs:attempted?performance.now()-modelStart:undefined,modelUsed:!!model});
+  outcomes.push({row,result,rules,localMs,modelMs:attempted?performance.now()-modelStart:undefined,model});
 }
 if(!outcomes.length) throw new Error('No holdout rows to score.');
 function proportion(count:number,n:number,z=1.959963984540054){
@@ -113,8 +120,25 @@ const qualityBySurface=surfaces.map(surface=>{
 });
 const reasoning=(group:Outcome[])=>{
   const attempts=group.filter(o=>o.modelMs!==undefined);
-  return {cases:group.length,attempted:attempts.length,validExplanations:attempts.filter(o=>o.modelUsed).length,
-    p95Ms:p95(attempts.map(o=>o.modelMs!)),p95ValidMs:p95(attempts.flatMap(o=>o.modelUsed?[o.modelMs!]:[]))};
+  const annotated=group.filter(o=>o.row.explanationReasons);
+  const comparisons=annotated.map(o=>{
+    const required=o.row.explanationReasons!;
+    const meets=(assessment:Assessment)=>{
+      const {reasons}=highlightedEvidence(assessment);
+      return required.every(alternatives=>reasons.some(evidence=>alternatives.includes(evidence.code)));
+    };
+    return {evidenceAvailable:required.every(alternatives=>o.result.evidence.some(item=>alternatives.includes(item.code))),
+      baseline:meets(o.result), displayed:meets({...o.result,model:o.model}), model:!!o.model};
+  });
+  return {cases:group.length,attempted:attempts.length,validExplanations:attempts.filter(o=>o.model).length,
+    p95Ms:p95(attempts.map(o=>o.modelMs!)),p95ValidMs:p95(attempts.flatMap(o=>o.model?[o.modelMs!]:[])),
+    highlightedReasons:{
+      annotatedCases:annotated.length,requiredEvidenceAvailable:comparisons.filter(o=>o.evidenceAvailable).length,
+      baselineMet:comparisons.filter(o=>o.baseline).length,displayedMet:comparisons.filter(o=>o.displayed).length,
+      annotatedModelApplied:comparisons.filter(o=>o.model).length,
+      improved:comparisons.filter(o=>!o.baseline&&o.displayed).length,
+      regressed:comparisons.filter(o=>o.baseline&&!o.displayed).length,
+    }};
 };
 console.log(JSON.stringify({
   corpus:custom?'externally supplied':'synthetic fixtures only',
@@ -145,5 +169,5 @@ console.log(JSON.stringify({
     bySurface:surfaces.map(name=>({
       name,...reasoning(outcomes.filter(o=>o.row.request.kind===name)),
     })),
-    note:'Model explanations do not change the measured detector verdict.'}:null,
+    note:'Highlight comparisons use reviewer-annotated reasons and include deterministic fallback. Detector verdicts are measured separately.'}:null,
 },null,2));

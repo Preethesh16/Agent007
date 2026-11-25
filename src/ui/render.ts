@@ -1,5 +1,6 @@
 import type { Assessment, Kind } from '../core/scan';
 import { feedbackReport, readFeedbackCounts, type Feedback } from '../core/feedback';
+import { highlightedEvidence } from '../core/highlights';
 export const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 export const status = (message: string) => { byId('status').textContent = message; };
 export const content = () => byId<HTMLTextAreaElement>('text').value;
@@ -19,17 +20,12 @@ export function render(result: Assessment, open?: () => Promise<void>) {
   };
   add('h2',verdicts[result.verdict]);
   if (result.domain) add('p',`Controlling domain: ${result.domain}`);
-  const prioritized = [...result.evidence].sort((a,b) => {
-    const rank = (code: string) => code === 'verified_url' ? 0 : /mismatch|lookalike|_lure|form_(destination|downgrade)|payment_request/.test(code) ? 1 : 2;
-    return rank(a.code)-rank(b.code);
-  });
-  const selected = result.model?.evidenceIds.map(id => result.evidence.find(e => e.id === id)!).filter(Boolean);
-  const reasons = selected?.length ? selected : prioritized.slice(0,2);
+  const {reasons,modelApplied}=highlightedEvidence(result);
   if (reasons.length) {
     const list=add('ul','');
     for (const item of reasons) add('li',item.detail,list);
   }
-  if (selected?.length) add('p','Model reviewed the highlighted findings.').className='hint';
+  if (modelApplied) add('p','Model reviewed the highlighted findings.').className='hint';
   add('p',actions[result.action]);
   const details = add('details','');
   add('summary','Evidence and coverage',details);
