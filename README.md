@@ -34,7 +34,7 @@ Use **Load signed policy** and choose `dist/demo/policy.json` in each client. Th
 
 ## Linux policy adapter
 
-`dist/native/linux-filter.cjs` consumes signed, dedicated endpoint rules. `--preview POLICY` prints the transaction without changing the network. The privileged `--watch POLICY` mode requires a root-owned regular policy file, independently configured trust key, nftables with JSON table listing and timeout sets, and a deployment-owned Node.js binary. It uses an isolated `inet agent007` table with renewable endpoint leases. `--pause` clears Agent007 rules. Stop the watchdog before manually clearing its table. Keep the privileged binaries, policy path and trust configuration in an administrator-controlled directory.
+`dist/native/linux-filter.cjs` consumes signed, dedicated endpoint rules. `--preview POLICY` prints the transaction without changing the network. The privileged `--watch POLICY` mode requires a root-owned regular policy file, independently configured trust key, util-linux flock, nftables with JSON table listing and timeout sets, and a deployment-owned Node.js binary. It uses an isolated `inet agent007` table with renewable endpoint leases. `--pause` clears Agent007 rules. Stop the watchdog before manually clearing its table. Keep the privileged binaries, policy path and trust configuration in an administrator-controlled directory. Keep using the same policy path for the deployment. The supervisor stores the last accepted version and payload digest in the adjacent `.accepted` file, which survives restarts. Publish any rollback as a new signed version. Use one watchdog per network namespace.
 
 ## Tests
 
@@ -42,7 +42,7 @@ Use **Load signed policy** and choose `dist/demo/policy.json` in each client. Th
 npm run check
 npx playwright install chromium
 npm run smoke
-unshare --user --map-root-user --net sh -c 'ip link set lo up && exec node scripts/native-smoke.mjs'
+unshare --user --map-root-user --net sh -c 'ip link set lo up && ip -6 addr add 2001:db8::99/128 dev lo nodad && exec node scripts/native-smoke.mjs'
 ```
 
 The desktop smoke needs a display, for example Xvfb on Linux. The native smoke uses an isolated network namespace with local fixtures. It does not install firewall rules in the host namespace. The browser test exercises actual Chromium extension rules, a fixture page, privacy of entered credential values, and pause. The dependency, type-check, build and unit jobs run on Linux, Windows and macOS.

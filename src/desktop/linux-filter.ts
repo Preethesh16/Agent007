@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { lstat, readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { lstat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { clearLinuxRules, linuxRules } from '../core/linux-policy';
 import { nativeStatusPath, publishNativeStatus, type NativeState } from './native-status';
-import { activeRules, verifyPolicy } from '../core/policy';
+import { acceptLinuxPolicy, readPolicyFile, takeLinuxPolicyLock } from './linux-policy-state';
+import { activeRules, verifyPolicy, type SignedPolicy } from '../core/policy';
 
 const [mode,file] = process.argv.slice(2);
 const key = process.env.AGENT007_POLICY_KEY ?? '';
@@ -40,37 +41,42 @@ async function main() {
   if (mode === '--pause') {pause();await report('paused');return;}
   if (!file || !['--preview','--watch'].includes(mode)) throw new Error('Usage: linux-filter --preview POLICY | --watch POLICY | --pause');
   const load = async () => {
-    const info = await lstat(file);
-    if (!info.isFile() || info.size > 768_256 || live && (info.uid!==0 || (info.mode&0o022)!==0)) {
-      throw new Error('Use a bounded, regular policy file owned and writable only by root.');
-    }
-    const raw = await readFile(file,'utf8');
-    return {raw, policy:await verifyPolicy(JSON.parse(raw),key)};
+    const signed=JSON.parse(await readPolicyFile(file,768_256,live)) as SignedPolicy;
+    const policy=await verifyPolicy(signed,key);
+    return {signed,policy};
   };
   if (mode === '--preview') {process.stdout.write(linuxRules((await load()).policy,Date.now()));return;}
+  const parent=await lstat(dirname(file));
+  if(!parent.isDirectory()||parent.uid!==0||(parent.mode&0o022)!==0) {
+    throw new Error('Use a policy directory owned and writable only by root.');
+  }
+  const floorPath=file+'.accepted';
+  const lock=await takeLinuxPolicyLock(file+'.lock');
   const signal = new AbortController();
   for (const name of ['SIGTERM','SIGINT'] as const) process.once(name,()=>signal.abort());
-  let version=0, lastPolicy='', lastNotice='';
+  let lastNotice='';
   try {
     while (!signal.signal.aborted) {
       try {
-        const {raw,policy} = await load();
-        if (policy.version<version || policy.version===version && raw!==lastPolicy) throw new Error('Policy replay rejected.');
+        const {signed,policy} = await load();
+        await acceptLinuxPolicy(floorPath,policy.version,signed.payload);
         const now=Date.now();
         run(linuxRules(policy,now,hasTable()));
         const endpoints=activeRules(policy,'ip',now);
         await report(endpoints.length?'active':'ready',Math.min(now+45_000,Math.max(...endpoints.map(r=>r.expiresAt))));
-        version=policy.version; lastPolicy=raw;
         if(lastNotice!=='active') console.error('Agent007 native protection active.');
         lastNotice='active';
       } catch (error) {
         try {pause();} catch { /* Endpoint leases expire if removal is not possible. */ }
+        await report('degraded');
         if(lastNotice!=='degraded') console.error('Agent007 native protection degraded; current rules will expire.',(error as Error).message);
         lastNotice='degraded';
-        await report('degraded');
       }
       await delay(15_000,undefined,{signal:signal.signal}).catch(()=>{});
     }
-  } finally {pause();await report('paused');}
+  } finally {
+    try {pause();await report('paused');}
+    finally {await lock.close();}
+  }
 }
 void main().catch(error=>{console.error(error.message);process.exitCode=1;});
