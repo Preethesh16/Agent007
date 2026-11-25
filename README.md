@@ -2,7 +2,9 @@
 
 Local-first fraud detection for suspicious emails, SMS messages, links, and lookalike websites. Agent007 is the implementation of the Build 4 Karnataka PS 4 pilot.
 
-## Run the pilot
+## Run the Linux pilot
+
+Linux is the current pilot target. Platform adapters and their existing tests remain available for a later rollout.
 
 Use Node.js 22.12 or newer. CI uses Node.js 24.
 
@@ -16,6 +18,8 @@ Choose an input type and paste a message or URL. Open an original `.eml` for its
 For Chrome or Edge, run `npm run build`, enable developer mode in the browser’s extensions manager and load `dist/extension` unpacked. Use **Ask Agent007** from the context menu, or open the toolbar popup to check a current page or selected webmail message. If the webmail adapter cannot isolate an email, highlight only the text you want to scan or export the original email. Browser protection is opt-in and separately permissioned. After inspecting a loaded page, it can show a dismissible warning if there is a visible sensitive field and the assessment finds suspicious or verified-threat evidence. The warning leaves the page controls available and disappears when protection is paused. Verified navigation rules use the separate browser blocking path.
 
 An optional **Explain via local Ollama** checkbox sends evidence codes and coverage to Qwen3 on localhost. This is a bounded evidence selector. The default scan is independent of model availability.
+
+The packaged Linux build can be started from `dist/packaged/Agent007-linux-x64/Agent007` after running `npm run package:desktop`. That starts manual checks. Browser background protection and the nftables supervisor are separately enabled below.
 
 ## Verified policy demo
 
@@ -65,6 +69,8 @@ The desktop can use Google's [open-source Web Risk Update client](https://github
 `npm run train:sms` regenerates the word/character TF-IDF logistic model from the small synthetic training corpus. The model provides supporting evidence. Replace the corpus with permitted, representative labeled data before using any release-quality threshold.
 
 `npm run --silent evaluate` scores the separate synthetic holdout fixtures and emits JSON with reputation-only and rules-only baselines, an SMS text-only baseline, fused results, cohort counts, Wilson intervals and latency. Provide a compatible JSONL file after `--` to evaluate a permitted corpus. The script rejects repeated IDs and campaigns shared across development and holdout. `--ollama` additionally measures structured explanation availability and latency. See the bundled fixture fields for the input format. Synthetic fixture results exercise the pipeline and do not estimate real-world recall.
+
+See the [public SMS audit](research/sms-public-audit.md) for the measured coverage gap on published message corpora.
 
 ### Desktop bundle
 
