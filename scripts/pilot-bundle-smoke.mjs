@@ -56,7 +56,7 @@ try {
   const popup=await browser.newPage();
   await popup.goto('chrome-extension://'+id+'/index.html');
   await popup.locator('#policy-file').setInputFiles(policyPath);
-  await popup.getByText(/signed policy loaded/).waitFor();
+  await popup.getByText('Manual scans ready · signed policy loaded.',{exact:true}).waitFor();
   await popup.locator('#background').check();
   await popup.getByText(/1 verified URL rule/).waitFor();
   const target=await browser.newPage();

@@ -348,7 +348,7 @@ try {
       return {payload:snapshot.toString('base64'),signature:sign(null,snapshot,privateKey).toString('base64')};
     };
     await popup.locator('#policy-file').setInputFiles({name:'browser-policy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(loadBrowserPolicy(4)))});
-    await popup.getByText(/signed policy loaded/).waitFor();
+    await popup.getByText('Manual scans ready · signed policy loaded.',{exact:true}).waitFor();
     const nextEnvelope=loadBrowserPolicy(5);
     const competing=await popup.evaluate(async value=>Promise.all([
       chrome.runtime.sendMessage({type:'policy',value}),chrome.runtime.sendMessage({type:'policy',value}),
