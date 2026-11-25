@@ -129,6 +129,14 @@ try {
         globalThis.agent007MenuClick=callback;
         register(callback);
       };
+      const registerMessage=chrome.runtime.onMessage.addListener.bind(chrome.runtime.onMessage);
+      chrome.runtime.onMessage.addListener=callback=>registerMessage((message,sender,send)=>{
+        if(message?.type!=='status'||!globalThis.agent007HoldStatus) return callback(message,sender,send);
+        globalThis.agent007HoldStatus=false;
+        return callback(message,sender,reply=>{
+          globalThis.agent007ReleaseStatus=()=>send({...reply,result:{...reply.result,policy:false}});
+        });
+      });
     }\n`;
     await writeFile(builtWorker,menuProbe+workerCode);
     const profile=join(temporary,'chrome');
@@ -437,8 +445,24 @@ try {
       const snapshot=Buffer.from(JSON.stringify({...JSON.parse(raw.toString()),version}));
       return {payload:snapshot.toString('base64'),signature:sign(null,snapshot,privateKey).toString('base64')};
     };
-    await popup.locator('#policy-file').setInputFiles({name:'browser-policy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(loadBrowserPolicy(4)))});
-    await popup.getByText('Manual scans ready · signed policy loaded.',{exact:true}).waitFor();
+    await worker.evaluate(()=>{globalThis.agent007HoldStatus=true;});
+    await popup.reload();
+    try {
+      await worker.evaluate(async()=>{
+        for(let attempt=0;attempt<40;attempt++){
+          if(globalThis.agent007ReleaseStatus) return;
+          await new Promise(done=>setTimeout(done,50));
+        }
+        throw new Error('The popup did not request its initial status.');
+      });
+      await popup.locator('#policy-file').setInputFiles({name:'browser-policy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(loadBrowserPolicy(4)))});
+      await popup.getByText('Manual scans ready · signed policy loaded.',{exact:true}).waitFor({timeout:8000});
+    } finally {
+      await worker.evaluate(()=>{
+        globalThis.agent007ReleaseStatus?.();
+        delete globalThis.agent007ReleaseStatus;
+      });
+    }
     await popup.locator('#kind').selectOption('sms');
     await popup.locator('#text').fill('See '+url+'!');
     await popup.locator('#scan').click();

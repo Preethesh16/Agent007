@@ -1,9 +1,10 @@
 import { modelPreview } from '../core/model';
 import type { Assessment, Kind } from '../core/scan';
-import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, task } from '../ui/render';
+import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, status, task } from '../ui/render';
 import { chatOrigins } from './chat-capture';
 type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean}};
 let scanGeneration=0;
+let statusGeneration=0;
 let displayingBackground=false;
 async function request<T>(message:unknown):Promise<T>{
   const reply=await chrome.runtime.sendMessage(message);
@@ -58,7 +59,9 @@ async function scan(message:unknown,surface:Kind){
   showResult(await request<Assessment>(message),generation,surface);
 }
 async function showStatus(){
+  const generation=++statusGeneration;
   const s=await request<State>({type:'status'});
+  if(generation!==statusGeneration) return;
   byId<HTMLInputElement>('background').checked=s.enabled;
   byId<HTMLInputElement>('experimental-advisories').checked=s.experimentalAdvisories;
   byId('protection-status').textContent=s.enabled
@@ -133,9 +136,9 @@ byId('policy-file').addEventListener('change',()=>void task(byId('policy'),async
   await showStatus();
 }));
 document.body.style.minWidth='390px';
-void task(byId('policy'),async()=>{
+void (async()=>{
   const generation=scanGeneration;
   await showStatus();
   const latest=await request<(Assessment & {kind:Kind;background:boolean})|undefined>({type:'latest'});
   if(latest) showResult(latest,generation,latest.kind,latest.background);
-});
+})().catch(error=>status(error instanceof Error?error.message:String(error)));
