@@ -510,8 +510,11 @@ try {
         '<span class="gD" email="inside-message@fixture.example">Example signature</span>');
       const linkEvidence=message(`<p><a href="https://destination.example/"><span id="label">${url}</span></a></p>`+
         '<p>Related: https://standalone.example/</p>');
+      const clippedEvidence=message('<a href="https://same.example/notice">Notice</a> '.repeat(16)+
+        '<a href="https://omitted.example/notice">Another notice</a>');
       await browser.route(provider.origin+'/**',route=>route.fulfill({status:200,contentType:'text/html',
         body:route.request().url().includes('agent007-links')?linkEvidence:
+          route.request().url().includes('agent007-clipped')?clippedEvidence:
           route.request().url().includes('agent007-single')?single:first+second+card}));
       await target.goto(provider.origin+'/agent007-thread');
       const tabId=await worker.evaluate(async origin=>{
@@ -576,6 +579,11 @@ try {
       assert.equal(selectedLink.text,url);
       assert.equal(selectedLink.urlText,'');
       assert.deepEqual(selectedLink.links,captured.links);
+      await target.goto(provider.origin+'/agent007-clipped');
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:'No clear indicators in available evidence'}).waitFor();
+      await popup.getByText('Evidence and coverage',{exact:true}).click();
+      await popup.getByText('Destinations: unavailable',{exact:true}).waitFor();
     }
     await browser.close();
     browser=await launchBrowser();

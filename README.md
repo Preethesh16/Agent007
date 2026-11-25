@@ -39,6 +39,8 @@ When an operator configures `AGENT007_CLOUD_ENDPOINT`, the desktop scanner shows
 
 When a webmail layout is recognized, **Scan this email** scopes highlighted links to the selected message and checks their actual destinations. The original `.eml` path reads sender and Reply-To from parsed addresses. Multiple addresses or duplicate headers can leave sender or reply evidence unavailable. Mail authentication requires trusted receiver evidence.
 
+For an original email with HTML and plain-text alternatives, Agent007 reads wording and destinations from the HTML alternative together. The HTML is parsed locally without loading remote content. A message supplied only as plain text is scanned as text. When webmail or original-email intake reaches its destination limits, the coverage panel reports incomplete destination checks.
+
 Original `.eml` imports can inspect up to four eligible non-interlaced PNG attachments for QR codes. In **Evidence and coverage**, the attachment QR check shows when content was unsupported, skipped, or unreadable. Decoded HTTP(S) destinations are checked before ordinary message links within the same eight-destination budget.
 
 In the full desktop scanner and browser popup, choose **Report a false warning** or **Report a missed scam** when you know the outcome. **Local feedback counts** shows the totals by scan type. Each browser profile and the desktop keep their own counts. Reports contain only counters, and review teams can use voluntarily shared totals alongside a separately labeled evaluation set. Reporting leaves the signed policy in force.

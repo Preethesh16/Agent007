@@ -17,6 +17,7 @@ export type ScanRequest = {
   kind: Kind; text?: string; urlText?: string; url?: string; from?: string; fromName?: string; replyTo?: string;
   links?: {url: string; label?: string}[]; formActions?: string[];
   sensitiveForm?: boolean; attachmentCount?: number; qrCount?: number; attachmentQr?:Coverage;
+  destinationsIncomplete?:boolean;
 };
 export type Assessment = {
   verdict: Verdict; action: Action; evidence: Observation[];
@@ -79,6 +80,7 @@ export function isScanRequest(value: unknown): value is ScanRequest {
     && (r.fromName === undefined || r.kind==='email' && typeof r.fromName === 'string' && r.fromName.length <= 320)
     && (r.urlText === undefined || (r.kind === 'email' || r.kind === 'sms')
       && typeof r.urlText === 'string' && r.urlText.length <= MAX_TEXT)
+    && (r.destinationsIncomplete === undefined || r.kind==='email' && typeof r.destinationsIncomplete==='boolean')
     && (r.links === undefined || Array.isArray(r.links) && r.links.length <= 24
       && r.links.every(l => !!l && typeof l.url === 'string' && l.url.length <= MAX_URL
         && (l.label === undefined || typeof l.label === 'string' && l.label.length <= 320)))
@@ -155,7 +157,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
     if (parsed) targets.set(parsed.url, parsed);
   }
   const limited = [...targets.values()].slice(0, MAX_TARGETS);
-  coverage.destinations = targets.size > MAX_TARGETS || urls.some(u => u && !parseTarget(u))
+  coverage.destinations = request.destinationsIncomplete || targets.size > MAX_TARGETS || urls.some(u => u && !parseTarget(u))
     ? 'unavailable' : limited.length ? 'observed' : 'unavailable';
   const primary = primaryPage ?? limited[0];
   const formTargets = new Set((request.formActions ?? []).flatMap(action=>{

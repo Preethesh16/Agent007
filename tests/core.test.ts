@@ -126,6 +126,43 @@ test('original MIME finds inert HTML link and checks displayed-vs-real destinati
   assert.equal(result.coverage.authentication,'unavailable');
   await assert.rejects(parseEmail(new Uint8Array(0)));
 });
+test('original MIME analyzes HTML wording and destinations from the same alternative',async()=>{
+  const raw=Buffer.from([
+    'From: vendor@example.net','Subject: Account message','MIME-Version: 1.0',
+    'Content-Type: multipart/alternative; boundary="consistency"','',
+    '--consistency','Content-Type: text/plain','','The meeting starts tomorrow.',
+    '--consistency','Content-Type: text/html','',
+    '<p>Urgent. Please verify your account now.</p>',
+    '<p><a href="https://destination.example/verify">Check your account</a></p>',
+    '<p hidden>Hidden marker.</p>','--consistency--','',
+  ].join('\r\n'));
+  const input=await parseEmail(raw);
+  assert.match(input.text??'',/verify your account/);
+  assert.doesNotMatch(input.text??'',/meeting|Hidden marker/);
+  const result=await assess(input,noMatch);
+  assert.equal(result.verdict,'suspicious');
+  assert.ok(result.evidence.some(item=>item.code==='account_request'));
+});
+test('email intake reports dropped destinations and never verifies a clipped URL prefix',async()=>{
+  const listed='https://listed.example/verify';
+  const links='<a href="https://same.example/notice">Notice</a>'.repeat(16)
+    +'<a href="https://omitted.example/notice">Another notice</a>';
+  const mail=(type:string,body:string)=>parseEmail(Buffer.from(`Content-Type: text/${type}\r\n\r\n${body}`));
+  assert.equal((await assess(await mail('html',links),noMatch)).coverage.destinations,'unavailable');
+  for(const type of ['plain','html']){
+    const filler='x'.repeat(16_384-listed.length-(type==='html'?2:1));
+    const body=filler+' '+listed+'/actual';
+    const request=await mail(type,type==='html'?`<p>${body}</p>`:body);
+    const checked:string[]=[];
+    const result=await assess(request,url=>{
+      checked.push(url);
+      return {state:'observed',match:url===listed};
+    });
+    assert.deepEqual(checked,[]);
+    assert.equal(result.coverage.destinations,'unavailable');
+    assert.notEqual(result.verdict,'verified_threat');
+  }
+});
 test('sender coverage uses the parsed mailbox rather than addresses printed in its display name',async()=>{
   const input=await parseEmail(Buffer.from('From: "Demo Bank alerts@demobank.example Support" <person@external.example>\r\n'+
     'Reply-To: replies@demobank.example\r\nSubject: Sign in\r\nAuthentication-Results: attacker.example; dmarc=pass\r\n'+

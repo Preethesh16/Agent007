@@ -11,28 +11,45 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
   const visible = (element:Element) => element.getClientRects().length>0
     &&element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
   const selected = getSelection();
-  const selection = cap(selected?.toString());
+  const selectedText = selected?.toString();
+  const selection = cap(selectedText);
   if(mode==='email'){
+    const boundedUrlText=(text:string,max:number)=>{
+      let end=Math.min(text.length,max);
+      if(end<text.length&&/[^\s<>"']/u.test(text[end])){
+        while(end>0&&/[^\s<>"']/u.test(text[end-1])) end--;
+      }
+      return text.slice(0,end);
+    };
     const gmail=location.hostname===hosts.gmail;
     const selector=gmail?'.adn .a3s.aiL':hosts.outlook.includes(location.hostname)?'[data-testid="message-body"]':undefined;
     if(!selector) return;
     const displayed=Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(visible);
     const destinations=(root:HTMLElement,range?:Range)=>{
-      const links=Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href]'))
-        .filter(link=>(!range||range.intersectsNode(link))&&visible(link)).slice(0,16)
-        .flatMap(link=>link.href.length<=4096?[{url:link.href,label:cap(link.innerText,320)}]:[]);
+      const links:NonNullable<ScanRequest['links']>=[];
+      let destinationsIncomplete=false;
+      for(const link of root.querySelectorAll<HTMLAnchorElement>('a[href]')){
+        if(range&&!range.intersectsNode(link)||!visible(link)) continue;
+        if(links.length>=16){destinationsIncomplete=true;break;}
+        if(link.href.length>4096){destinationsIncomplete=true;continue;}
+        links.push({url:link.href,label:cap(link.innerText,320)});
+      }
       let urlText='';
       const nodes=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
-      for(let node=nodes.nextNode();node&&urlText.length<16_384;node=nodes.nextNode()) {
+      for(let node=nodes.nextNode();node;node=nodes.nextNode()) {
         const parent=node.parentElement;
         if(!parent||parent.closest('a[href],script,style,template,noscript')||!visible(parent)
           ||range&&!range.intersectsNode(node)) continue;
         const start=node===range?.startContainer?range.startOffset:0;
         const end=node===range?.endContainer?range.endOffset:undefined;
         const fragment=(node.nodeValue??'').slice(start,end);
-        urlText+=(fragment+'\n').slice(0,16_384-urlText.length);
+        const remaining=16_384-urlText.length;
+        if(fragment.length>=remaining){
+          urlText+=boundedUrlText(fragment,remaining);
+          if(fragment.length>remaining){destinationsIncomplete=true;break;}
+        } else urlText+=fragment+'\n';
       }
-      return {links,urlText};
+      return {links,urlText,destinationsIncomplete};
     };
     if(selection&&selected){
       const anchor=displayed.find(body=>body.contains(selected.anchorNode));
@@ -40,7 +57,9 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
       if(selected.rangeCount!==1||anchor!==focus||displayed.length&&!anchor) return;
       const range=selected.getRangeAt(0);
       if(displayed.some(body=>body!==anchor&&range.intersectsNode(body))) return;
-      return {kind:'email',text:selection,...(anchor?destinations(anchor,range):{})};
+      if(anchor) return {kind:'email',text:selection,...destinations(anchor,range)};
+      const text=selectedText!.trim();
+      return {kind:'email',text:selection,destinationsIncomplete:text.length>16_384,urlText:boundedUrlText(text,16_384)};
     }
     if(displayed.length!==1) return;
     const root=displayed[0];
