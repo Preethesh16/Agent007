@@ -2,9 +2,9 @@ import { isIP } from 'node:net';
 import { activeRules, type Policy } from './policy';
 
 export const tableName = 'agent007';
-export const clearLinuxRules = 'destroy table inet agent007\n';
+export const clearLinuxRules = 'delete table inet agent007\n';
 
-export function linuxRules(policy: Policy, now: number): string {
+export function linuxRules(policy: Policy, now: number, replace = false): string {
   const groups: {family: 4|6; targets: Map<string,number>}[] = [
     {family:4, targets:new Map()}, {family:6, targets:new Map()},
   ];
@@ -19,7 +19,7 @@ export function linuxRules(policy: Policy, now: number): string {
     const values = [...targets].map(([ip,ms])=>`${ip} timeout ${ms}ms`).join(', ');
     return `  set drop_v${family} { type ipv${family}_addr; flags timeout;${values?` elements = { ${values} };`:''} }`;
   });
-  return clearLinuxRules + [
+  return (replace ? clearLinuxRules : '') + [
     'table inet agent007 {', ...sets, '  chain outbound {',
     '    type filter hook output priority 0; policy accept;',
     '    ip daddr @drop_v4 counter drop', '    ip6 daddr @drop_v6 counter drop',

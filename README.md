@@ -30,7 +30,7 @@ Use **Load signed policy** and choose `dist/demo/policy.json` in each client. Th
 
 ## Linux policy adapter
 
-`dist/native/linux-filter.cjs` consumes signed, dedicated endpoint rules. `--preview POLICY` prints the transaction without changing the network. The privileged `--watch POLICY` mode requires a root-owned regular policy file, independently configured trust key, current nftables with `destroy table`, and a deployment-owned Node.js binary. It uses an isolated `inet agent007` table with renewable endpoint leases. `--pause` clears Agent007 rules. Stop the watchdog before manually clearing its table. Keep the privileged binaries, policy path and trust configuration in an administrator-controlled directory.
+`dist/native/linux-filter.cjs` consumes signed, dedicated endpoint rules. `--preview POLICY` prints the transaction without changing the network. The privileged `--watch POLICY` mode requires a root-owned regular policy file, independently configured trust key, nftables with JSON table listing and timeout sets, and a deployment-owned Node.js binary. It uses an isolated `inet agent007` table with renewable endpoint leases. `--pause` clears Agent007 rules. Stop the watchdog before manually clearing its table. Keep the privileged binaries, policy path and trust configuration in an administrator-controlled directory.
 
 ## Tests
 

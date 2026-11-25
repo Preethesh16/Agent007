@@ -7,15 +7,23 @@ import { verifyPolicy } from '../core/policy';
 const [mode,file] = process.argv.slice(2);
 const key = process.env.AGENT007_POLICY_KEY ?? '';
 const live = mode === '--watch' || mode === '--pause';
-const run = (rules: string) => {
-  const result = spawnSync('/usr/bin/nft',['-f','-'],{input:rules,encoding:'utf8',timeout:3000,env:{PATH:'/usr/bin:/bin'}});
-  if (result.status !== 0) throw new Error('nftables could not apply the Agent007 transaction.');
+const command = (args: string[], input?: string) => {
+  const result = spawnSync('/usr/bin/nft',args,{input,encoding:'utf8',timeout:3000,env:{PATH:'/usr/bin:/bin'}});
+  if (result.status !== 0) throw new Error('nftables command failed: '+(result.stderr?.split('\n')[0] || result.error?.message || result.status));
+  return result.stdout;
 };
+const run = (rules: string) => command(['-f','-'],rules);
+const hasTable = () => {
+  const {nftables} = JSON.parse(command(['-j','list','tables'])) as
+    {nftables:{table?:{family:string;name:string}}[]};
+  return nftables.some(x=>x.table?.family==='inet' && x.table?.name==='agent007');
+};
+const pause = () => { if(hasTable()) run(clearLinuxRules); };
 async function main() {
   if (process.platform !== 'linux' || live && process.getuid?.() !== 0) {
     throw new Error('Live Agent007 filters require a Linux administrator.');
   }
-  if (mode === '--pause') {run(clearLinuxRules);return;}
+  if (mode === '--pause') {pause();return;}
   if (!file || !['--preview','--watch'].includes(mode)) throw new Error('Usage: linux-filter --preview POLICY | --watch POLICY | --pause');
   const load = async () => {
     const info = await lstat(file);
@@ -34,17 +42,17 @@ async function main() {
       try {
         const {raw,policy} = await load();
         if (policy.version<version || policy.version===version && raw!==lastPolicy) throw new Error('Policy replay rejected.');
-        run(linuxRules(policy,Date.now()));
+        run(linuxRules(policy,Date.now(),hasTable()));
         version=policy.version; lastPolicy=raw;
         if(lastNotice!=='active') console.error('Agent007 native protection active.');
         lastNotice='active';
-      } catch {
-        try {run(clearLinuxRules);} catch { /* Endpoint leases expire if removal is not possible. */ }
-        if(lastNotice!=='degraded') console.error('Agent007 native protection degraded; current rules will expire.');
+      } catch (error) {
+        try {pause();} catch { /* Endpoint leases expire if removal is not possible. */ }
+        if(lastNotice!=='degraded') console.error('Agent007 native protection degraded; current rules will expire.',(error as Error).message);
         lastNotice='degraded';
       }
       await delay(15_000,undefined,{signal:signal.signal}).catch(()=>{});
     }
-  } finally {run(clearLinuxRules);}
+  } finally {pause();}
 }
 void main().catch(error=>{console.error(error.message);process.exitCode=1;});

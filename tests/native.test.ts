@@ -11,7 +11,8 @@ test('nftables native transaction matches only active, dedicated signed addresse
     {kind:'url',target:'https://verify.example/',source:'fixture',expiresAt:end},
     {kind:'ip',target:'192.0.2.201',source:'fixture',expiresAt:now},
   ]};
-  const tx=linuxRules(p,now);
+  const tx=linuxRules(p,now,true);
+  assert.ok(linuxRules(p,now).startsWith('table inet agent007'));
   assert.ok(tx.startsWith(clearLinuxRules));
   assert.match(tx,/192\.0\.2\.200 timeout 45000ms/);
   assert.match(tx,/2001:db8::200 timeout 89ms/);
