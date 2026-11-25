@@ -98,6 +98,7 @@ jobs:
             npm run smoke
             node scripts/pilot-bundle-smoke.mjs "$AGENT007_PILOT_ARCHIVE"
             node scripts/benchmark-pilot.mjs "$AGENT007_PILOT_ARCHIVE" 3
+            node scripts/benchmark-idle.mjs "$AGENT007_PILOT_ARCHIVE" 2
           '
       - name: Verify the Linux service definition
         run: |
