@@ -405,7 +405,10 @@ try {
     await warning.getByText('Agent007: suspicious sign-in or payment page').waitFor();
     const downgradePage='https://transport-fixture.example/login';
     await browser.route(downgradePage,route=>route.fulfill({status:200,contentType:'text/html',body:
-      '<form><input type="password"><button formaction="http://transport-fixture.example/login">Continue</button></form>'}));
+      '<form><input autocomplete="section-checkout billing CC-NUMBER" value="private-payment-fixture">'
+      +'<button formaction="http://transport-fixture.example/login">Continue</button>'
+      +'<button formaction="https://transport-fixture.example/'+'x'.repeat(4096)+'">Other route</button></form>'
+      +'<iframe srcdoc="<input type=password>"></iframe>'}));
     await target.goto(downgradePage);
     await warning.getByText('Agent007: suspicious sign-in or payment page').waitFor();
     const downgrade=await worker.evaluate(async page=>{
@@ -413,6 +416,9 @@ try {
       return (await chrome.storage.session.get('result:'+tab.id))['result:'+tab.id];
     },downgradePage);
     assert.ok(downgrade.evidence.some(item=>item.code==='form_downgrade'));
+    assert.equal(downgrade.coverage.page,'unavailable');
+    assert.equal(downgrade.coverage.destinations,'unavailable');
+    assert.doesNotMatch(JSON.stringify(downgrade),/private-payment-fixture/);
     await target.goto(origin+'/another-form');
     await warning.waitFor();
     await popup.bringToFront();

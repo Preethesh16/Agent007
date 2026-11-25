@@ -90,6 +90,22 @@ test('a same-domain HTTPS form downgrade is advisory and reaches coded explanati
   assert.equal(companionNotice(result,'page',false).reason,undefined);
   assert.equal((await assess({...request,sensitiveForm:false},noMatch)).verdict,'no_clear_indicators');
 });
+test('website projection recognizes grouped autofill tokens and reports incomplete form and frame coverage',async()=>{
+  const url='https://merchant.example/checkout';
+  const request=projectWebsite(url,
+    '<form action="/pay"><input autocomplete="section-checkout billing CC-NUMBER" value="PRIVATE_CARD_FIXTURE">'
+    +'<button formaction="https://different.example/pay">Continue</button>'
+    +'<button formaction="https://different.example/'+ 'x'.repeat(4096)+'">Other route</button></form>'
+    +'<iframe srcdoc="<input type=password>"></iframe>');
+  assert.equal(request.sensitiveForm,true);
+  assert.doesNotMatch(JSON.stringify(request),/PRIVATE_CARD_FIXTURE/);
+  assert.deepEqual(request.formActions,['https://merchant.example/pay','https://different.example/pay']);
+  const result=await assess(request,noMatch);
+  assert.equal(result.coverage.page,'unavailable');
+  assert.equal(result.coverage.destinations,'unavailable');
+  assert.equal(result.verdict,'suspicious');
+  await assess(projectWebsite(url+'?q='+'x'.repeat(4096),'<form><input type=password></form>'),()=>assert.fail('No complete URL was captured'));
+});
 test('standalone credential safety advice does not hide a separate request for the code',async()=>{
   const advisory='Do not share your account password or OTP. Our bank will never ask.';
   const safe=await assess({kind:'sms',text:advisory},noMatch);

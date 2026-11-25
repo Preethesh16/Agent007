@@ -7,7 +7,7 @@ const inert=new Set(['script','style','template','noscript','iframe','svg']);
 const attribute=(node:Node,name:string)=>node.attrs?.find(item=>item.name===name)?.value;
 const concealed=(node:Node)=>attribute(node,'hidden')!==undefined
   || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0)(?:\s*!important)?\s*(?:;|$)/i.test(attribute(node,'style')??'');
-const autocomplete=new Set(['one-time-code','cc-number','current-password']);
+const autocomplete=new Set(['one-time-code','cc-number','current-password','new-password']);
 
 // Project passive HTML into the nearest static equivalent of the live website request.
 export function projectWebsite(url:string,html:string):ScanRequest {
@@ -20,9 +20,11 @@ export function projectWebsite(url:string,html:string):ScanRequest {
   let characters=0;
   let base=url;
   let baseSeen=false;
+  let pageIncomplete=false;
   while(stack.length){
     const next=stack.pop()!;
     const {node}=next;
+    if(node.nodeName==='iframe'&&!concealed(node)) pageIncomplete=true;
     if(inert.has(node.nodeName)||concealed(node)) continue;
     let form=next.form;
     if(node.nodeName==='base'&&!baseSeen){
@@ -37,13 +39,16 @@ export function projectWebsite(url:string,html:string):ScanRequest {
       const id=attribute(node,'id');
       if(id&&!forms.has(id)) forms.set(id,node);
     }
-    if(node.nodeName==='#text'&&node.value&&characters<MAX_TEXT){
-      const visible=node.value.trim().slice(0,MAX_TEXT-characters);
+    if(node.nodeName==='#text'&&node.value){
+      const full=node.value.trim();
+      const visible=full.slice(0,Math.max(0,MAX_TEXT-characters));
+      if(full.length>visible.length) pageIncomplete=true;
       if(visible){text.push(visible);characters+=visible.length+1;}
     }
     const type=attribute(node,'type')?.toLowerCase();
     if(node.nodeName==='input'&&type!=='hidden'&&attribute(node,'disabled')===undefined
-      &&(type==='password'||autocomplete.has(attribute(node,'autocomplete')?.toLowerCase()??''))) fields.push({node,form});
+      &&(type==='password'||attribute(node,'autocomplete')?.toLowerCase().split(/[\t\n\f\r ]+/)
+        .some(token=>autocomplete.has(token)))) fields.push({node,form});
     if((node.nodeName==='button'&&(!type||type==='submit')||node.nodeName==='input'&&(type==='submit'||type==='image'))
       &&attribute(node,'disabled')===undefined&&attribute(node,'formaction')!==undefined) submitted.push({node,form});
     for(let i=(node.childNodes?.length??0)-1;i>=0;i--) stack.push({node:node.childNodes![i],form});
@@ -54,18 +59,22 @@ export function projectWebsite(url:string,html:string):ScanRequest {
   };
   const observedForms=new Set(fields.slice(0,8).map(owner).filter(form=>form!==undefined));
   const formActions=new Set<string>();
+  let destinationsIncomplete=url.length>MAX_URL||fields.length>8;
   const add=(node:Node,name:string)=>{
-    if(formActions.size>=8) return;
     const raw=attribute(node,name)?.trim();
     try {
       const target=raw?new URL(raw,base).href:url;
-      if(target.length<=MAX_URL) formActions.add(target);
-    } catch { /* Unresolvable form action. */ }
+      if(formActions.has(target)) return;
+      if(target.length<=MAX_URL&&formActions.size<8) formActions.add(target);
+      else destinationsIncomplete=true;
+    } catch { destinationsIncomplete=true; }
   };
   for(const form of observedForms) add(form,'action');
   for(const control of submitted){
     const form=owner(control);
     if(form&&observedForms.has(form)) add(control.node,'formaction');
   }
-  return {kind:'website',url,text:text.join(' ').slice(0,MAX_TEXT),formActions:[...formActions],sensitiveForm:!!fields.length};
+  return {kind:'website',url:url.length<=MAX_URL?url:undefined,text:text.join(' ').slice(0,MAX_TEXT),
+    formActions:[...formActions],sensitiveForm:!!fields.length,destinationsIncomplete,
+    pageIncomplete:pageIncomplete||destinationsIncomplete||fields.some(field=>!owner(field))};
 }

@@ -80,27 +80,36 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
   }
   const root=document.body;
   if(!root) return;
-  const sensitiveSelector='input[type=password],input[autocomplete="one-time-code"],input[autocomplete="cc-number"],input[autocomplete="current-password"]';
-  const fields = Array.from(root.querySelectorAll<HTMLInputElement>(sensitiveSelector))
-    .filter(field=>visible(field)&&!field.matches(':disabled')).slice(0,8);
-  const forms=new Set(fields.flatMap(field=>field.form?[field.form]:[]));
+  const sensitiveTokens=new Set(['one-time-code','cc-number','current-password','new-password']);
+  const fields=Array.from(root.querySelectorAll<HTMLInputElement>('input[type="password" i],input[autocomplete]'))
+    .filter(field=>field.type!=='hidden'&&!field.matches(':disabled')&&visible(field)
+      &&(field.type==='password'||field.autocomplete.toLowerCase().split(/[\t\n\f\r ]+/).some(token=>sensitiveTokens.has(token))));
+  const forms=new Set(fields.slice(0,8).flatMap(field=>field.form?[field.form]:[]));
   const actions=new Set<string>();
+  const url=location.href.length<=4096?location.href:undefined;
+  let destinationsIncomplete=!url||fields.length>8;
   const addAction=(element:Element,attribute:string)=>{
     const raw=Element.prototype.getAttribute.call(element,attribute)?.trim();
     try {
       const action=raw?new URL(raw,document.baseURI).href:location.href;
-      if(action.length<=4096) actions.add(action);
-    } catch { /* The browser cannot resolve this action URL. */ }
+      if(actions.has(action)) return;
+      if(action.length<=4096&&actions.size<8) actions.add(action);
+      else destinationsIncomplete=true;
+    } catch { destinationsIncomplete=true; }
   };
   for(const form of forms) addAction(form,'action');
   if(forms.size) {
     const submitters=root.querySelectorAll<HTMLButtonElement|HTMLInputElement>('button[formaction],input[formaction]');
     for(const control of submitters) {
-      if(actions.size>=8) break;
       if(control.form&&forms.has(control.form)&&['submit','image'].includes(control.type)
         &&visible(control)&&!control.matches(':disabled')) addAction(control,'formaction');
     }
   }
-  const pageText=cap([document.title,selection,root.innerText.slice(0,15_000)].filter(Boolean).join('\n'));
-  return {kind:'website',url:cap(location.href,4096),text:pageText,formActions:[...actions],sensitiveForm:!!fields.length};
+  const body=root.innerText;
+  const pageText=[document.title,selection,body.slice(0,15_000)].filter(Boolean).join('\n');
+  const pageIncomplete=destinationsIncomplete||fields.some(field=>!field.form)
+    ||body.length>15_000||pageText.length>16_384||(selectedText?.length??0)>16_384
+    ||Array.from(root.querySelectorAll('iframe')).some(visible);
+  return {kind:'website',url,text:cap(pageText),formActions:[...actions],sensitiveForm:!!fields.length,
+    destinationsIncomplete,pageIncomplete};
 }
