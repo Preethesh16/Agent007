@@ -118,6 +118,8 @@ The evaluation's `quality` section reports the legitimate warning rate and the p
 
 Website checks use the active page and visible sensitive form destinations, including submit buttons that override the form action. A configured delegated route is scoped to the exact page and action and still goes through the normal signed reputation check. The delegated route in the pilot registry uses fictitious demo domains. SBI's official banking domains include the documented migration domains. [SBI internet banking](https://sbi.bank.in/web/personal-banking/digital/internet-banking) · [SBI security booklet](https://sbi.bank.in/documents/16012/1557541/SBI_INFO_SEC_BOOKLET_V11%2B-%2BEnglish.pdf/56639b39-ea7e-81f4-8957-f388982be13d)
 
+The [weighted URL audit](research/url-weighted-audit.md) compares separately fitted Kaggle PhiUSIIL and PhreshPhish models on domain-separated and external samples. The fitted candidate is available for research comparisons.
+
 ### Desktop bundle
 
 Run `npm run package:desktop` on the target OS to generate a standalone desktop bundle under `dist/packaged`. Platform-native protection is installed separately. These bundles are built for pilot development. Use your platform signing and distribution process for a production release.

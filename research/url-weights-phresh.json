@@ -1,0 +1,86 @@
+{
+  "scope": "Research-only URL score",
+  "source": "https://huggingface.co/datasets/phreshphish/phreshphish",
+  "revision": "eca603e0ecd4f698f8d4d226c088659e72681239",
+  "developmentShards": [
+    "train-000",
+    "train-004",
+    "train-008"
+  ],
+  "counts": {
+    "training": 10510,
+    "calibration": 3425,
+    "holdout": 2995
+  },
+  "threshold": 0.8777195842424742,
+  "warningBudget": 0.01,
+  "intercept": -0.10582469964017863,
+  "features": [
+    {
+      "name": "url length",
+      "weight": -0.001076310686382953,
+      "mean": 0.1782133087535686,
+      "scale": 0.10199880714753978
+    },
+    {
+      "name": "host length",
+      "weight": 0.7295255777592844,
+      "mean": 0.2173673882017127,
+      "scale": 0.0962236772755777
+    },
+    {
+      "name": "subdomains",
+      "weight": -0.7741767314091474,
+      "mean": 0.11443070091975782,
+      "scale": 0.09161379227858767
+    },
+    {
+      "name": "literal IP",
+      "weight": 0.03730927042859869,
+      "mean": 0.0010466222645099904,
+      "scale": 0.03233460756442534
+    },
+    {
+      "name": "plain HTTP",
+      "weight": 0.4678991419339486,
+      "mean": 0.06070409134157945,
+      "scale": 0.23878673463147748
+    },
+    {
+      "name": "IDN prefix",
+      "weight": -0.029849978989805872,
+      "mean": 0.0004757373929590866,
+      "scale": 0.021806216244276623
+    },
+    {
+      "name": "host digit",
+      "weight": 0.5538587951896011,
+      "mean": 0.14262607040913416,
+      "scale": 0.34969111291079213
+    },
+    {
+      "name": "path depth",
+      "weight": -0.6031857795357684,
+      "mean": 0.2237511893434824,
+      "scale": 0.1956029455511628
+    },
+    {
+      "name": "query fields",
+      "weight": 0.6778612646719724,
+      "mean": 0.011013320647002854,
+      "scale": 0.0670103433905799
+    },
+    {
+      "name": "encoded characters",
+      "weight": 0.005282297651627283,
+      "mean": 0.004561132254995243,
+      "scale": 0.051474691454869465
+    },
+    {
+      "name": "sensitive route",
+      "weight": 0.05718623403735135,
+      "mean": 0.01741198858230257,
+      "scale": 0.13080065456988835
+    }
+  ]
+}
