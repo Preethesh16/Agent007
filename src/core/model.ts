@@ -34,7 +34,7 @@ const interpretation:Record<string,string> = {
   sms_account_lure:'An account restriction and a destination occur together. Cross-check the service directly.',
   sms_payment_lure:'An overdue charge and a destination occur together. Cross-check through the service directly.',
   sms_family_lure:'A family greeting, contact change and request to switch channels occur together. Verify through an established contact.',
-  sms_credential_lure:'The SMS asks for a sensitive banking credential. Verify through the official service.',
+  sms_credential_lure:'The message asks for a sensitive banking credential. Verify through the official service.',
   brand_mismatch:'The destination differs from the configured organization domains.',
   brand_domain_lookalike:'A similarity to an organization domain is supporting evidence.',
   link_label_mismatch:'Displayed link text and the actual destination claim different identities.',

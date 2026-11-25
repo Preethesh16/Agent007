@@ -14,3 +14,7 @@ The published Kannada subset added one account-link warning. Crafted fixtures se
 For reproduction, map the CSV `text` to `request.text`, with `request.kind=sms` and `phase=holdout`. Use `kn` for Kannada, map `ham` and `scam` to `legitimate` and `fraud`, and use an explicit unknown-campaign value. Run `npm run --silent evaluate -- /path/to/holdout.jsonl` and retain the aggregate output.
 
 The published Dravidian SMS corpus includes collected Kannada messages with spam and ham labels. Its spam class includes promotions. A separate fraud label review and access to representative Karnataka pilot examples are still needed to measure real-world recall and legitimate warning rates. [Dravidian corpus authors](https://sites.google.com/cse.nits.ac.in/ramanujamge/publications/datasets-offered)
+
+## Browser selection path
+
+The same corpus was scored through the generic `message` input, which matches the browser's text-selection path. Sharing the rule-based message checks increased warnings from 10 to 22 of 699 scam examples, including one Kannada example. Both revisions warned on zero of 699 legitimate examples. The experimental SMS text classifier is scoped to the explicit SMS input. Repeat the comparison by changing `request.kind` to `message` for every row and running the evaluator before and after this change.

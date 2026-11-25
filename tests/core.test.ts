@@ -251,6 +251,26 @@ test('Kannada account restrictions corroborate a direction to use a link',async(
   assert.equal(benign.verdict,'no_clear_indicators');
 });
 
+test('untyped Ask selections reach deterministic message cues',async()=>{
+  const samples=[
+    ['Hi Mum, I have a new number. Message me on WhatsApp.','sms_family_lure'],
+    ['ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ತಿಳಿಸಿ.','sms_credential_lure'],
+    ['We could not deliver your parcel due to an incomplete address. carrier.example/update','sms_delivery_lure'],
+  ];
+  for(const [text,code] of samples){
+    let lookedUp=false;
+    const result=await assess({kind:'message',text},()=>{lookedUp=true;return {state:'observed',match:true};});
+    assert.equal(lookedUp,false);
+    assert.equal(result.verdict,'suspicious');
+    assert.equal(result.coverage.reputation,'unavailable');
+    assert.ok(result.evidence.some(item=>item.code===code));
+  }
+  const ordinary=await assess({kind:'message',text:'ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ಯಾರಿಗೂ ಕಳುಹಿಸಬೇಡಿ.'},noMatch);
+  assert.equal(ordinary.verdict,'no_clear_indicators');
+  const modelOnly=await assess({kind:'message',text:'Account security alert. Do not call the sender. Use your banking app if concerned.'},noMatch);
+  assert.ok(modelOnly.evidence.every(item=>item.code!=='sms_text_model'));
+});
+
 test('local reasoning can review two coded findings in one tool round without leaking their details',async()=>{
   const result=await assess({kind:'email',from:'buyer@local.example',replyTo:'outside@elsewhere.example',
     text:'Update bank account details and verify immediately: https://secret.example/login'});

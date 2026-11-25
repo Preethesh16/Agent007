@@ -105,7 +105,14 @@ try {
     // The production build accepts this public key at build time; rebuild a fixture-bound copy.
     execFileSync(process.execPath,['scripts/build.mjs'],{env:{...process.env,AGENT007_POLICY_KEY:key},stdio:'inherit'});
     const workerCode=await readFile('dist/extension/'+name,'utf8');
-    await writeFile(builtWorker,workerCode);
+    const menuProbe=`{
+      const register=chrome.contextMenus.onClicked.addListener.bind(chrome.contextMenus.onClicked);
+      chrome.contextMenus.onClicked.addListener=callback=>{
+        globalThis.agent007MenuClick=callback;
+        register(callback);
+      };
+    }\n`;
+    await writeFile(builtWorker,menuProbe+workerCode);
     const profile=join(temporary,'chrome');
     browser=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,
       env:{...process.env,AGENT007_OLLAMA_PORT:String(server.address().port)},
@@ -114,6 +121,32 @@ try {
     const id=new URL(worker.url()).hostname;
     const popup=await browser.newPage();
     await popup.goto('chrome-extension://'+id+'/index.html');
+    const askPage=await browser.newPage();
+    await askPage.goto(origin+'/ask-selection');
+    const selection='ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ತಿಳಿಸಿ.';
+    const asked=await worker.evaluate(async({url,text})=>{
+      const [tab]=await chrome.tabs.query({url});
+      const openPopup=chrome.action.openPopup;
+      let requested,timeout;
+      const popupRequested=new Promise(done=>{requested=done;});
+      chrome.action.openPopup=async()=>requested();
+      try{
+        globalThis.agent007MenuClick({menuItemId:'agent007',selectionText:text},tab);
+        await Promise.race([popupRequested,new Promise((_,reject)=>{
+          timeout=setTimeout(()=>reject(new Error('The Ask handler did not request a popup.')),2500);
+        })]);
+        const key='result:'+tab.id;
+        return (await chrome.storage.session.get(key))[key];
+      } finally {
+        clearTimeout(timeout);
+        chrome.action.openPopup=openPopup;
+      }
+    },{url:askPage.url(),text:selection});
+    assert.equal(asked?.verdict,'suspicious');
+    assert.equal(asked.coverage.reputation,'unavailable');
+    assert.ok(asked.evidence.some(item=>item.code==='sms_credential_lure'));
+    assert.equal(JSON.stringify(asked).includes(selection),false);
+    await askPage.close();
     await popup.locator('#kind').selectOption('sms');
     await popup.locator('#text').fill('Urgent! Demo Bank, verify your account immediately at https://lookalike.example/');
     await popup.locator('#scan').click();
@@ -308,7 +341,7 @@ try {
       await popup.getByText('Sender: unavailable',{exact:true}).waitFor();
       assert.equal(await worker.evaluate(id=>globalThis.agent007BackgroundCaptures.includes(id),tabId),false);
     }
-    console.log('Browser smoke passed: scan, signed URL block, pause and expiry rechecks, policy serialization, advisory warnings and scoped webmail fixtures.');
+    console.log('Browser smoke passed: Ask selection, signed URL block, pause and expiry rechecks, policy serialization, advisory warnings and scoped webmail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
     const args=[...(executablePath?[]:[resolve('.')]),'--user-data-dir='+join(temporary,'electron'),'--disable-gpu'];

@@ -20,22 +20,22 @@ const bareDestination = /(?<![\p{L}\p{N}.@_/-])(?:www\.[a-z0-9-]+\.[a-z]{2,}|[a-
 export function smsLureEvidence(text: string, hasDestination: boolean, allDestinationsMatchBrand: boolean) {
   const reasons: {code:string;detail:string}[] = [];
   if (familyGreeting.test(text) && contactChange.test(text) && contactSwitch.test(text)) {
-    reasons.push({code:'sms_family_lure',detail:'The SMS claims a family contact changed and asks you to switch channels. Verify using their previous number or another known contact.'});
+    reasons.push({code:'sms_family_lure',detail:'The message claims a family contact changed and asks you to switch channels. Verify using their previous number or another known contact.'});
   }
   if (service.test(text) && text.split(/[.!?।;]+/u).some(clause=>
     kannadaCredentialRequest.test(clause)&&(!kannadaSafetyAdvice.test(clause)||disclosureException.test(clause)))) {
-    reasons.push({code:'sms_credential_lure',detail:'The SMS asks you to share a banking security code or password. Verify through the official service.'});
+    reasons.push({code:'sms_credential_lure',detail:'The message asks you to share a banking security code or password. Verify through the official service.'});
   }
   const destinationCue=bareDestination.test(text)||(hasDestination&&!allDestinationsMatchBrand);
   const localizedAccountRedirect=!allDestinationsMatchBrand&&kannadaLink.test(text)&&kannadaLinkInstruction.test(text);
   if (destinationCue && delivery.test(text) && deliveryProblem.test(text)) {
-    reasons.push({code:'sms_delivery_lure',detail:'The SMS combines a delivery issue with a link. Check the order through the retailer or carrier directly.'});
+    reasons.push({code:'sms_delivery_lure',detail:'The message combines a delivery issue with a link. Check the order through the retailer or carrier directly.'});
   }
   if ((destinationCue||localizedAccountRedirect)&&service.test(text)&&restriction.test(text)) {
-    reasons.push({code:'sms_account_lure',detail:'The SMS claims an account or service problem and directs you to a link. Check directly through the service.'});
+    reasons.push({code:'sms_account_lure',detail:'The message claims an account or service problem and directs you to a link. Check directly through the service.'});
   }
   if (destinationCue && obligation.test(text) && paymentDemand.test(text)) {
-    reasons.push({code:'sms_payment_lure',detail:'The SMS links a claimed overdue charge or penalty to a destination. Check the charge through the official service.'});
+    reasons.push({code:'sms_payment_lure',detail:'The message links a claimed overdue charge or penalty to a destination. Check the charge through the official service.'});
   }
   return reasons;
 }

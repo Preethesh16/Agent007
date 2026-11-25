@@ -143,7 +143,8 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   coverage.destinations = targets.size > MAX_TARGETS || urls.some(u => u && !parseTarget(u))
     ? 'unavailable' : limited.length ? 'observed' : 'unavailable';
   const primary = parseTarget(request.url ?? '') ?? limited[0];
-  const smsLures = request.kind==='sms' ? smsLureEvidence(body, limited.length>0,
+  const plainMessage = request.kind==='sms'||request.kind==='message';
+  const smsLures = plainMessage ? smsLureEvidence(body, limited.length>0,
     !!brand && targets.size>0 && [...targets.values()].every(target=>brand.domains.includes(target.domain))) : [];
   for(const clue of smsLures) add(clue.code,'sms',clue.detail);
   let brandMismatch = false;
