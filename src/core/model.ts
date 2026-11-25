@@ -15,6 +15,15 @@ export function validateModel(value: unknown, assessment: Assessment): Assessmen
 }
 const reviewSources = ['email','sms','url','website'] as const;
 const reviewName = (source:typeof reviewSources[number])=>'review_'+source+'_findings';
+type ChatMessage = {content?:unknown;tool_calls?:unknown};
+
+function readModelContent(message?:ChatMessage) {
+  if(typeof message?.content!=='string') return;
+  try {
+    const value=JSON.parse(message.content);
+    if(value&&typeof value==='object'&&!Array.isArray(value)) return value as Record<string,unknown>;
+  } catch {return;}
+}
 
 const interpretation:Record<string,string> = {
   verified_url:'A verified match takes precedence over advisory indicators.',
@@ -57,34 +66,44 @@ export async function explainLocally(assessment: Assessment, fetcher: typeof fet
     description:'Review up to two '+source+' observations already recorded in this scan.',
     parameters:{type:'object',required:['evidenceIds'],additionalProperties:false,
       properties:{evidenceIds:{type:'array',minItems:1,maxItems:2,items:{type:'string'}}}}}}));
-  const format={type:'object',additionalProperties:false,properties:{
-    evidenceIds:{type:'array',minItems:1,maxItems:2,items:{type:'string'}},
-    action:{type:'string',enum:[coded.action]}},required:['evidenceIds','action']};
+  const properties={
+    evidenceIds:{type:'array',minItems:1,maxItems:2,items:{type:'string',enum:coded.evidence.map(item=>item.id)}},
+    action:{type:'string',enum:[coded.action]},
+  };
+  const format={type:'object',additionalProperties:false,properties,required:['evidenceIds','action']};
+  const initialFormat=tools.length?{...format,properties:{...properties,
+    review:{type:'string',enum:sources.map(reviewName)}}}:format;
   const messages:unknown[]=[
-    {role:'system',content:'Choose the strongest one or two evidence IDs. Copy the approved action exactly. Return a JSON object with evidenceIds and action, or ask once to review existing observations.'},
+    {role:'system',content:'Choose the strongest one or two evidence IDs and copy the approved action exactly. Include the optional review field with a named detector tool only if its selected findings need clarification.'},
     {role:'user',content:JSON.stringify({...modelPreview(coded),action:coded.action})},
   ];
-  const signal=AbortSignal.timeout(4000);
+  const signal=AbortSignal.timeout(15_000);
   const ask=async(extra:object)=>{
     const reply=await fetcher('http://127.0.0.1:'+port+'/api/chat',{
       method:'POST',headers:{'content-type':'application/json'},signal,redirect:'error',
-      body:JSON.stringify({model:'qwen3:4b',stream:false,think:false,messages,...extra}),
+      body:JSON.stringify({model:'qwen3:4b',stream:false,think:false,
+        options:{temperature:0,num_predict:96},messages,...extra}),
     });
-    const parsed=await boundedJson(reply,16_384) as {message?:{content?:unknown;tool_calls?:unknown}}|undefined;
+    const parsed=await boundedJson(reply,16_384) as {message?:ChatMessage}|undefined;
     return parsed?.message;
   };
   const finalize=(message:Awaited<ReturnType<typeof ask>>)=>{
-    if(typeof message?.content!=='string'
-      ||message.tool_calls!==undefined&&(!Array.isArray(message.tool_calls)||message.tool_calls.length)) return;
-    try {return validateModel(JSON.parse(message.content),coded);}
-    catch {return;}
+    if(message?.tool_calls!==undefined&&(!Array.isArray(message.tool_calls)||message.tool_calls.length)) return;
+    const content=readModelContent(message);
+    if(content?.review===undefined) return validateModel(content,coded);
   };
-  const first=await ask(tools.length?{tools}:{format});
+  const first=await ask(tools.length?{tools,format:initialFormat}:{format});
   if(!first) return;
-  if(first.tool_calls===undefined||Array.isArray(first.tool_calls)&&!first.tool_calls.length) return finalize(first);
-
-  if(!Array.isArray(first.tool_calls)||first.tool_calls.length!==1) return;
-  const requested=first.tool_calls[0]?.function;
+  let requested:{name?:unknown;arguments?:{evidenceIds?:unknown}}|undefined;
+  if(first.tool_calls===undefined||Array.isArray(first.tool_calls)&&!first.tool_calls.length){
+    const content=readModelContent(first);
+    const valid=validateModel(content,coded);
+    if(!valid||content?.review===undefined) return valid;
+    requested={name:content.review,arguments:{evidenceIds:valid.evidenceIds}};
+  } else {
+    if(!Array.isArray(first.tool_calls)||first.tool_calls.length!==1) return;
+    requested=first.tool_calls[0]?.function;
+  }
   const source=sources.find(kind=>reviewName(kind)===requested?.name);
   const args=requested?.arguments;
   const selected=validateModel({evidenceIds:args?.evidenceIds,action:coded.action},coded);

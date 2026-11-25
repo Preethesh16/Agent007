@@ -219,6 +219,8 @@ test('local reasoning can review two coded findings in one tool round without le
     if(calls===1){
       deadline=request?.signal;
       assert.ok(payload.tools.some((tool:{function:{name:string}})=>tool.function.name==='review_email_findings'));
+      assert.ok(payload.format.properties.review.enum.includes('review_email_findings'));
+      assert.deepEqual(payload.options,{temperature:0,num_predict:96});
       return Response.json({message:{content:'Do not validate further.',
         tool_calls:[{function:{name:'review_email_findings',arguments:{evidenceIds:[payment.id,mismatch.id]}}}]}});
     }
@@ -232,6 +234,31 @@ test('local reasoning can review two coded findings in one tool round without le
   });
   assert.equal(calls,2);
   assert.deepEqual(explanation,{evidenceIds:[mismatch.id,payment.id],action:result.action});
+});
+
+test('structured local review accepts only existing findings and one review round',async()=>{
+  const result=await assess({kind:'email',text:'Urgent. Please update the bank account details.'});
+  const payment=result.evidence.find(item=>item.code==='payment_request')!;
+  const selected={evidenceIds:[payment.id],action:result.action};
+  const review={...selected,review:'review_email_findings'};
+  for(const [first,last,expectedCalls,expected] of [
+    [review,selected,2,selected],
+    [review,review,2,undefined],
+    [{...review,review:'open_url'},selected,1,undefined],
+    [{...review,action:'avoid_destination'},selected,1,undefined],
+  ] as const){
+    let calls=0;
+    const explanation=await explainLocally(result,async (_url,request)=>{
+      if(++calls===2) {
+        const payload=JSON.parse(String(request?.body));
+        assert.equal(payload.format.properties.review,undefined);
+        assert.match(payload.messages.at(-1).content,/payment_request/);
+      }
+      return Response.json({message:{content:JSON.stringify(calls===1?first:last)}});
+    });
+    assert.equal(calls,expectedCalls);
+    assert.deepEqual(explanation,expected);
+  }
 });
 
 test('local reasoning rejects unauthorized tools, cross-detector IDs, oversized replies and further tool calls',async()=>{
