@@ -5,7 +5,7 @@ import { captureVisibleChat, chatHost, chatOrigins } from './chat-capture';
 import { webmailHosts } from './capture';
 
 export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>,
-  website:(tabId:number)=>Promise<{request:ScanRequest}>, readPolicy:()=>Promise<Policy|undefined>) {
+  website:(tabId:number)=>Promise<{request:ScanRequest;documentId:string}>, readPolicy:()=>Promise<Policy|undefined>) {
   let port:chrome.runtime.Port|undefined;
   let connected=false;
   let timer:ReturnType<typeof setInterval>|undefined;
@@ -110,13 +110,26 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
         return;
       }
       if(!connected||message?.type!=='check-page'||typeof message.id!=='string') return;
+      const changed=()=>{
+        if(port===next) next.postMessage({type:'page-result',id:message.id,error:'page-changed'});
+      };
       void (async()=>{
         const tab=await active();
-        if(tab?.id===undefined) throw new Error('No active browser tab.');
+        if(tab?.id===undefined||!tab.url) throw new Error('No active browser tab.');
         const parsed=parseTarget(tab.url??'');
         const restricted=parsed&&(chatHost(parsed.hostname)||parsed.hostname===webmailHosts.gmail||webmailHosts.outlook.includes(parsed.hostname));
-        const request:ScanRequest=restricted?{kind:'url',url:parsed.url}:(await website(tab.id)).request;
+        const page=restricted?undefined:await website(tab.id);
+        if(page?.request.url&&page.request.url!==tab.url){changed();return;}
+        const request:ScanRequest=page?.request??{kind:'url',url:parsed?.url};
         const report=companionNotice(await scan(request),'page',formDowngradeSupported);
+        if(page){
+          // Compare against the current top-level document, including same-address reloads.
+          const [current]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>location.href});
+          if(current?.documentId!==page.documentId||current.result!==tab.url){changed();return;}
+        }
+        const activeTab=await active();
+        if(activeTab?.id!==tab.id||activeTab.url!==tab.url||activeTab.status==='loading'
+          ||activeTab.pendingUrl&&activeTab.pendingUrl!==tab.url){changed();return;}
         if(port===next) next.postMessage({type:'page-result',id:message.id,report});
       })().catch(()=>{if(port===next) next.postMessage({type:'page-result',id:message.id});});
     });

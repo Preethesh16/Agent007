@@ -29,7 +29,7 @@ const endpoint=(userData:string)=>join(userData,'companion-endpoint.json');
 export function serveCompanion(userData:string,notice:(report:CompanionNotice|null)=>void){
   const token=randomUUID();
   let browser:Socket|undefined;
-  let request:{id:string;done:(report?:CompanionNotice)=>void}|undefined;
+  let request:{id:string;done:(report?:CompanionNotice,pageChanged?:boolean)=>void}|undefined;
   const clients=new Set<Socket>();
   const server=createServer(socket=>{
     if(clients.size>=4){socket.destroy();return;}
@@ -58,7 +58,7 @@ export function serveCompanion(userData:string,notice:(report:CompanionNotice|nu
       const report=readCompanionNotice(message.report);
       if(message.type==='notice'&&report&&(report.source==='whatsapp'||report.source==='messages')) notice(report);
       if(message.type==='page-result'&&request&&message.id===request.id) {
-        request.done(report?.source==='page'?report:undefined);
+        request.done(report?.source==='page'?report:undefined,message.error==='page-changed');
       }
     });
   });
@@ -79,11 +79,12 @@ export function serveCompanion(userData:string,notice:(report:CompanionNotice|nu
       request?.done();
       const id=randomUUID();
       const timer=setTimeout(()=>done(),5500);
-      const done=(report?:CompanionNotice)=>{
+      const done=(report?:CompanionNotice,pageChanged=false)=>{
         clearTimeout(timer);
         if(request?.id===id) request=undefined;
         if(report) resolve(report);
-        else reject(new Error('Browser page unavailable. Check extension access to the current site.'));
+        else reject(new Error(pageChanged?'The browser page changed. Check the current page again.'
+          :'Browser page unavailable. Check extension access to the current site.'));
       };
       request={id,done};
       send(browser,{type:'check-page',id});

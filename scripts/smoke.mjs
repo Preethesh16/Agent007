@@ -265,6 +265,47 @@ try {
       await page.bringToFront();
       await pet.getByRole('button',{name:'Current browser page'}).click();
       await pet.locator('#result').filter({hasText:/A sensitive form points to an unencrypted HTTP address/}).waitFor();
+      const changePageDuringScan=async(change)=>{
+        await worker.evaluate(()=>{
+          const execute=chrome.scripting.executeScript.bind(chrome.scripting);
+          globalThis.agent007RestoreCapture=()=>{
+            chrome.scripting.executeScript=execute;
+            globalThis.agent007ReleaseCapture?.();
+            delete globalThis.agent007RestoreCapture;
+            delete globalThis.agent007ReleaseCapture;
+          };
+          chrome.scripting.executeScript=async details=>{
+            const completed=await execute(details);
+            if(details.args?.[0]==='website'){
+              await new Promise(resolve=>{globalThis.agent007ReleaseCapture=resolve;});
+            }
+            return completed;
+          };
+        });
+        try {
+          await pet.getByRole('button',{name:'Current browser page'}).click();
+          await worker.evaluate(async()=>{
+            for(let attempt=0;attempt<40;attempt++){
+              if(globalThis.agent007ReleaseCapture) return;
+              await new Promise(done=>setTimeout(done,50));
+            }
+            throw new Error('The companion did not capture the browser page.');
+          });
+          await change();
+        } finally {await worker.evaluate(()=>globalThis.agent007RestoreCapture());}
+        await pet.locator('#result').filter({hasText:/The browser page changed/}).waitFor({timeout:6000});
+      };
+      await changePageDuringScan(()=>page.reload());
+      let alternate;
+      await changePageDuringScan(async()=>{
+        alternate=await browser.newPage();
+        await alternate.goto(origin+'/companion-tab-switch');
+        await alternate.bringToFront();
+      });
+      await alternate.close();
+      await page.bringToFront();
+      await pet.getByRole('button',{name:'Current browser page'}).click();
+      await pet.locator('#result').filter({hasText:/A sensitive form points to an unencrypted HTTP address/}).waitFor();
 
       await popup.bringToFront();
       await popup.locator('#chat-watch').check();
