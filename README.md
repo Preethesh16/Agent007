@@ -73,3 +73,26 @@ Run `npm run package:desktop` on the target OS to generate a standalone desktop 
 ### Browser to desktop model
 
 The browser can request an optional local Ollama explanation after a scan. Use the executable created by `npm run package:desktop` to generate a native host manifest with `node scripts/native-host-manifest.mjs EXTENSION_ID /absolute/path/to/Agent007`. Register the resulting `org.agent007.model.json` in the browser's per-user native host location. Windows uses the browser's native-messaging HKCU registry key pointing to the JSON. Enable **Explain with desktop model** explicitly at scan time. The browser sends only coded findings, validates the result again, and keeps the local verdict independently of the model. Follow the [browser registration guide](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) for the host path on your OS.
+
+### Test on a Mac
+
+From a copy of this repository on the Mac, use Node.js 24 and run:
+
+```sh
+npm ci
+npm run check
+npm run smoke -- --desktop-only
+npm run package:desktop
+```
+
+This tests the actual desktop app, saved signed-policy reload, the **Check and open** result, and the native model-message protocol against a local fixture. The resulting test bundle is under `dist/packaged`.
+
+Live system filtering is a separate check. Build the Network Manager on the Mac using the signed profiles for the manager and its content-filter extension:
+
+```sh
+npm run demo:policy
+export AGENT007_POLICY_KEY="$(cat dist/demo/public-key.txt)"
+node native/macos/package.mjs
+```
+
+For the last command, configure `AGENT007_MAC_SIGN_IDENTITY`, `AGENT007_MAC_TEAM_ID`, `AGENT007_MAC_BUNDLE_ID`, `AGENT007_MAC_APP_PROFILE`, and `AGENT007_MAC_PROVIDER_PROFILE` for the authorized Apple developer team. Install the resulting manager app in Applications, launch it, choose **Load signed policy**, and follow the system approval prompt. The demo policy verifies the workflow with documentation-range endpoints. To confirm actual traffic blocking, repeat with a signed rule for an independently reachable, dedicated endpoint owned by the test team, and verify another reachable endpoint still works. Check that pause restores the fixture connection and that an expired rule no longer blocks. [Apple system extensions](https://developer.apple.com/system-extensions/) · [Apple Network Extension deployment](https://developer.apple.com/documentation/technotes/tn3134-network-extension-provider-deployment)
