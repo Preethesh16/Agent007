@@ -40,6 +40,7 @@ export async function showPageWarning(expectedUrl: string, verdict: 'suspicious'
       return;
     }
     document.documentElement.append(host);
+    return true;
   } catch {
     remove();
   }

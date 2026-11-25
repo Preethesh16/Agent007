@@ -1,5 +1,5 @@
 import { codedAssessment, modelPreview, validateModel } from '../core/model';
-import { assess, isScanRequest, parseTarget, type ScanRequest } from '../core/scan';
+import { assess, isScanRequest, parseTarget, type Observation, type ScanRequest } from '../core/scan';
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
 import { capture, webmailHosts } from './capture';
 import { showPageWarning } from './warning';
@@ -11,6 +11,9 @@ const alarmName='verified-policy-refresh';
 const mainMenu='agent007';
 const blockPage=chrome.runtime.getURL('blocked.html');
 let rulesQueue=Promise.resolve();
+let warningsQueue=Promise.resolve();
+const warningHistoryKey='pageWarningHistory';
+const repeatWarningMs=15*60_000;
 const navigations=new Map<number,object>();
 type RedirectTarget={token:string;url:string};
 
@@ -95,6 +98,26 @@ async function pageEvidence(tabId:number,mode:'website'|'email') {
   throw new Error(mode==='email'?'Select one open webmail message or highlight its text.':'This browser page could not be inspected.');
 }
 const companion=desktopCompanion(scan,id=>pageEvidence(id,'website'),async()=>(await config()).policy);
+
+function warnAboutPage(tabId:number,documentId:string,url:string,verdict:'suspicious'|'verified_threat',evidence:Observation[]) {
+  const next=warningsQueue.then(async()=>{
+    const {origin,pathname}=new URL(url);
+    const findings=evidence.map(({code,detail})=>JSON.stringify([code,detail])).sort();
+    const input=new TextEncoder().encode(JSON.stringify([origin,pathname,verdict,findings]));
+    const hash=await crypto.subtle.digest('SHA-256',input);
+    const key=Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+    const stored=(await chrome.storage.session.get(warningHistoryKey))[warningHistoryKey];
+    const now=Date.now();
+    const recent=Array.isArray(stored)?stored.filter(item=>item?.at>now-repeatWarningMs&&item.at<=now):[];
+    if(recent.some(item=>item.key===key)) return;
+    // A failed injection or a replaced document must not suppress the next advisory.
+    const [warning]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
+      func:showPageWarning,args:[url,verdict]});
+    if(warning?.result===true) await chrome.storage.session.set({[warningHistoryKey]:[...recent,{key,at:Date.now()}].slice(-256)});
+  });
+  warningsQueue=next.catch(()=>{});
+  return warningsQueue;
+}
 async function record(tabId:number, request:ScanRequest, background?:{documentId:string;navigation:object}) {
   const result=await scan(request);
   if(background) {
@@ -106,9 +129,7 @@ async function record(tabId:number, request:ScanRequest, background?:{documentId
   await chrome.action.setBadgeBackgroundColor({tabId,color:result.verdict==='verified_threat'?'#943638':'#096765'});
   if(background && request.sensitiveForm && request.url
     && (result.verdict==='verified_threat'||result.verdict==='suspicious')) {
-    // Match the captured document rather than injecting into a replacement page in the same tab.
-    await chrome.scripting.executeScript({target:{tabId,documentIds:[background.documentId]},
-      func:showPageWarning,args:[request.url,result.verdict]}).catch(()=>{});
+    await warnAboutPage(tabId,background.documentId,request.url,result.verdict,result.evidence);
   }
 }
 chrome.runtime.onInstalled.addListener(()=>{
@@ -116,6 +137,7 @@ chrome.runtime.onInstalled.addListener(()=>{
     chrome.contextMenus.create({id:mainMenu,title:'Ask Agent007',contexts:['link','selection','page']});
   });
 });
+chrome.runtime.onStartup.addListener(()=>{void refresh().catch(()=>{});});
 chrome.contextMenus.onClicked.addListener((info,tab)=>{
   if(info.menuItemId!==mainMenu||tab?.id===undefined) return;
   const id=tab.id;

@@ -133,17 +133,18 @@ try {
     await writeFile(builtWorker,menuProbe+workerCode);
     const profile=join(temporary,'chrome');
     const installedBrowser=process.env.AGENT007_BROWSER_EXECUTABLE;
-    browser=await chromium.launchPersistentContext(profile,{headless:true,
+    const launchBrowser=()=>chromium.launchPersistentContext(profile,{headless:true,
       env:{...process.env,XDG_CONFIG_HOME:desktopConfig,AGENT007_OLLAMA_PORT:String(server.address().port)},
       ...(installedBrowser ? {executablePath:installedBrowser,ignoreDefaultArgs:['--disable-extensions'],
         args:['--enable-unsafe-extension-debugging']} : {channel:'chromium',
         args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]})});
-    let loadedId;
-    if(installedBrowser) {
+    const loadInstalledFixture=async()=>{
       const devtools=await browser.browser().newBrowserCDPSession();
-      try {({id:loadedId}=await devtools.send('Extensions.loadUnpacked',{path:extension}));}
+      try {return (await devtools.send('Extensions.loadUnpacked',{path:extension})).id;}
       finally {await devtools.detach();}
-    }
+    };
+    browser=await launchBrowser();
+    const loadedId=installedBrowser?await loadInstalledFixture():undefined;
     const isFixture=worker=>!loadedId||new URL(worker.url()).hostname===loadedId;
     const worker=browser.serviceWorkers().find(isFixture)??await browser.waitForEvent('serviceworker',{predicate:isFixture});
     const id=new URL(worker.url()).hostname;
@@ -345,6 +346,25 @@ try {
     assert.equal(await target.locator('input[type="password"]').isEnabled(),true);
     await warning.getByRole('button',{name:'Dismiss warning'}).click();
     await warning.waitFor({state:'detached'});
+    await target.goto(origin+'/other?tracking=fixture-private-query');
+    await worker.evaluate(async page=>{
+      const [tab]=await chrome.tabs.query({url:page});
+      for(let attempt=0;attempt<50;attempt++){
+        if(await chrome.action.getBadgeText({tabId:tab.id})==='?') return;
+        await new Promise(done=>setTimeout(done,50));
+      }
+      throw new Error('The repeated page was not assessed.');
+    },target.url());
+    await assert.rejects(warning.waitFor({timeout:650}),{name:'TimeoutError'});
+    await worker.evaluate(async()=>{
+      const {pageWarningHistory}=await chrome.storage.session.get('pageWarningHistory');
+      if(pageWarningHistory.length!==1||!/^\p{ASCII_Hex_Digit}{64}$/u.test(pageWarningHistory[0]?.key)) {
+        throw new Error('Expected one hashed warning record.');
+      }
+      await chrome.storage.session.set({pageWarningHistory:pageWarningHistory.map(row=>({...row,at:row.at-15*60_000}))});
+    });
+    await target.reload();
+    await warning.getByText('Agent007: suspicious sign-in or payment page').waitFor();
     const downgradePage='https://transport-fixture.example/login';
     await browser.route(downgradePage,route=>route.fulfill({status:200,contentType:'text/html',body:
       '<form><input type="password"><button formaction="http://transport-fixture.example/login">Continue</button></form>'}));
@@ -484,7 +504,24 @@ try {
       assert.match(captured.urlText,/https:\/\/standalone\.example\//);
       assert.doesNotMatch(captured.urlText,/label\.example/);
     }
-    console.log('Browser smoke passed: Ask selection, signed URL block, pause and expiry rechecks, policy serialization, advisory warnings and scoped webmail fixtures.');
+    await browser.close();
+    browser=await launchBrowser();
+    // The installed-browser DevTools fixture must be loaded in each browser process.
+    if(installedBrowser) assert.equal(await loadInstalledFixture(),id);
+    const matchWorker=candidate=>new URL(candidate.url()).hostname===id;
+    const restarted=browser.serviceWorkers().find(matchWorker)
+      ??await browser.waitForEvent('serviceworker',{predicate:matchWorker,timeout:7000});
+    await restarted.evaluate(async()=>{
+      for(let attempt=0;attempt<50;attempt++){
+        if((await chrome.declarativeNetRequest.getSessionRules()).length===1) return;
+        await new Promise(done=>setTimeout(done,100));
+      }
+      throw new Error('The signed session rule was not restored at browser startup.');
+    });
+    const afterRestart=await browser.newPage();
+    await afterRestart.goto(url);
+    await afterRestart.getByRole('heading',{name:'Agent007 blocked navigation'}).waitFor();
+    console.log('Browser smoke passed: Ask selection, signed blocking after restart, pause and expiry rechecks, advisory deduplication and scoped webmail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
     const args=[...(executablePath?[]:[resolve('.')]),'--disable-gpu'];
