@@ -108,6 +108,7 @@ const patterns = {
   pressure: /\b(?:urgent|immediately|suspended|blocked|frozen|last chance|act now)\b|तुरंत|ನಿರ್ಬಂಧ/iu,
 };
 const standaloneCredentialAdvisory = /(^|[.!?]\s+)(?:never|do not|don['’]t)\s+(?:share|send|disclose|give|enter|provide|submit)\s+(?:(?:your|the|any|one-time|online|bank|banking|account|login|card)\s+){0,4}(?:otp|pin|password|credentials|verification code)(?:\s*(?:,|\band\b|\bor\b)\s*(?:otp|pin|password|credentials|verification code)){0,4}(?:\s+with\s+(?:anyone|anybody|others))?(?=[.!?](?:\s|$)|$)/giu;
+const emailCredentialReply = /(?:^|[.!?:]\s+)\s*(?:please\s+)?reply\s+with\s+(?:(?:your|the|banking|account|login)\s+){0,3}(?:otp|pin|password|credentials|verification code)\b/imu;
 export async function assess(request: ScanRequest, lookup: Lookup = () => ({state: 'unavailable', match: false}), options: {smsClassifier?:boolean} = {}): Promise<Assessment> {
   if (!isScanRequest(request)) throw new Error('Invalid scan input.');
   const evidence: Observation[] = [];
@@ -119,10 +120,12 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   const coverage: Assessment['coverage'] = {};
   const website = request.kind==='website';
   const primaryPage = parseTarget(request.url ?? '');
-  const body = (request.text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  const normalizedText=(request.text??'').normalize('NFKC');
+  const body=normalizedText.replace(/\s+/g,' ').trim();
   const identity = [request.fromName ?? '',request.from ?? '',body].join(' ');
   const brand = brands.find(b => b.aliases.test(identity));
-  const account = patterns.account.test(body.replace(standaloneCredentialAdvisory,'$1'));
+  const requestText=body.replace(standaloneCredentialAdvisory,'$1');
+  const account=patterns.account.test(requestText)||request.kind==='email'&&emailCredentialReply.test(normalizedText);
   const payment = patterns.payment.test(body);
   const change = /(?:please|must|kindly|need to|effective immediately).{0,25}(?:change|update|replace|use(?:\s+the)?\s+new).{0,35}(?:bank|payment|account).{0,30}(?:details|instructions|number|account)/iu.test(body);
   const smsModel = options.smsClassifier !== false && request.kind === 'sms' && smsSignal(body);
@@ -139,7 +142,14 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   const reply = addressDomain(request.replyTo);
   const mismatch = Boolean(from && reply && from !== reply);
   if (mismatch) add('reply_mismatch', 'email', `Sender uses ${from}; replies go to ${reply}.`);
+  let senderBrandMismatch=false;
   if (request.kind === 'email') {
+    const displayName=request.fromName?.normalize('NFKC');
+    const senderBrands=displayName?brands.filter(organization=>organization.aliases.test(displayName)):[];
+    if(from&&senderBrands.length===1&&!senderBrands[0].domains.includes(from)){
+      senderBrandMismatch=true;
+      add('sender_brand_mismatch','email',`The sender name mentions ${senderBrands[0].name}, but the mailbox uses ${from}.`);
+    }
     coverage.sender = from ? 'observed' : 'unavailable';
     coverage.authentication = 'unavailable';
     coverage.attachmentQr = request.attachmentQr??'unavailable';
@@ -228,9 +238,9 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   const verifiedUntil=verificationDeadlines.length?Math.min(...verificationDeadlines):undefined;
   for (const {target} of confirmed) add('verified_url', 'url', `A verified threat rule matches a URL on ${target.domain}.`);
   const messageContext = !website || request.sensitiveForm;
-  const finding = (messageContext && ((account && (brandMismatch || mismatch || labelMismatch || pressure))
-    || (payment && (mismatch || brandMismatch || labelMismatch || pressure))
-    || install && (pressure || brandMismatch) || change))
+  const finding = (messageContext && ((account && (brandMismatch || senderBrandMismatch || mismatch || labelMismatch || pressure))
+    || (payment && (mismatch || senderBrandMismatch || brandMismatch || labelMismatch || pressure))
+    || install && (pressure || senderBrandMismatch || brandMismatch) || change))
     || smsLures.length>0 || smsModel && (account || payment || install)
     || corroboratedLookalike || labelMismatch || insecureForm || Boolean(request.sensitiveForm && (brandMismatch || externalForm));
   const insufficient = !body && !primary && !request.sensitiveForm

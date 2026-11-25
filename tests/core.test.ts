@@ -235,6 +235,26 @@ test('sender coverage uses the parsed mailbox rather than addresses printed in i
   assert.equal(ambiguous.replyTo,undefined);
   assert.equal((await assess(ambiguous,noMatch)).coverage.sender,'unavailable');
 });
+test('claimed sender brand and a credential reply can warn without a link or Reply-To header',async()=>{
+  const email=(name:string,address:string,body:string)=>parseEmail(Buffer.from(
+    `From: "${name}" <${address}>\r\nSubject: Account support\r\n\r\n${body}`));
+  const input=await email('Demo Bank Support','person@external.example','Please reply with your OTP.');
+  const result=await assess(input,()=>assert.fail('No destination to verify'));
+  assert.equal(result.verdict,'suspicious');
+  assert.equal(result.coverage.authentication,'unavailable');
+  assert.ok(result.evidence.some(item=>item.code==='sender_brand_mismatch'));
+  assert.ok(!result.evidence.some(item=>item.code==='reply_mismatch'));
+  assert.ok(codedAssessment(result)?.evidence.some(item=>item.code==='sender_brand_mismatch'));
+  assert.doesNotMatch(JSON.stringify(modelPreview(result)),/external\.example|Demo Bank/);
+  for(const [name,address,body] of [
+    ['Demo Bank Support','service@alerts.demobank.example','Use the official app to verify your account.'],
+    ['External Support','person@external.example','Demo Bank notice. Please reply with your OTP.'],
+    ['Demo Bank Support','person@external.example','Never reply with your OTP.'],
+    ['Demo Bank and India Post','person@external.example','Please reply with your OTP.'],
+  ]){
+    assert.equal((await assess(await email(name,address,body))).verdict,'no_clear_indicators',body);
+  }
+});
 // Generated with qrencode from the controlled example URL and a synthetic non-web payload.
 const attachmentUrl='https://attachment-fixture.example/verify';
 const urlQr=readFileSync(new URL('./fixtures/attachment-url-qr.png',import.meta.url));

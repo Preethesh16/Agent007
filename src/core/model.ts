@@ -28,6 +28,7 @@ function readModelContent(message?:ChatMessage) {
 const interpretation:Record<string,string> = {
   verified_url:'A verified match takes precedence over advisory indicators.',
   reply_mismatch:'The visible sender and reply destination differ. This can occur in legitimate mail.',
+  sender_brand_mismatch:'The sender name claims a known organization and its mailbox uses another domain. This observation does not authenticate the sender.',
   account_request:'The text appears to request account verification or credentials.',
   payment_request:'The text appears to request a payment or change to payment instructions.',
   sms_delivery_lure:'A delivery problem and a destination occur together. Cross-check the order directly.',
@@ -145,7 +146,7 @@ const verdicts = new Set(['verified_threat','suspicious','no_clear_indicators','
 const actions = new Set(['verify_independently','verify_payment','avoid_destination','review_coverage']);
 const sourceKinds = new Set(['email','sms','website','url','message']);
 const reasons = new Set(['verified_url','account_request','payment_request','sms_text_model','sms_delivery_lure','sms_account_lure','sms_payment_lure','sms_family_lure','sms_credential_lure','app_request','urgency',
-  'sms_callback_lure','claimed_brand','reply_mismatch','attachments','attachment_qr','sensitive_form','brand_domain_lookalike','url_sensitive_route','brand_mismatch','link_label_mismatch','form_destination','form_downgrade']);
+  'sms_callback_lure','claimed_brand','reply_mismatch','sender_brand_mismatch','attachments','attachment_qr','sensitive_form','brand_domain_lookalike','url_sensitive_route','brand_mismatch','link_label_mismatch','form_destination','form_downgrade']);
 
 export function codedAssessment(value: unknown): Assessment | undefined {
   if (!value || typeof value !== 'object') return;

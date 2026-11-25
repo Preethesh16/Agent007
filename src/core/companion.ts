@@ -6,6 +6,7 @@ const fixedReasons:Record<string,string>={
   verified_url:'A verified threat rule matches this destination.',
   link_label_mismatch:'The link label and destination disagree.',
   brand_mismatch:'The site differs from the organization named in the content.',
+  sender_brand_mismatch:'The sender name and mailbox domain point to different organizations.',
   form_destination:'A sensitive form points to another domain.',
   form_downgrade:'A sensitive form points to an unencrypted HTTP address.',
   brand_domain_lookalike:'The address resembles a known brand.',

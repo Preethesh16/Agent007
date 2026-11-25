@@ -622,11 +622,14 @@ try {
         '<a href="https://omitted.example/notice">Another notice</a>');
       const splitLong=message(`<p><span>${url}</span><b>/different</b><br>More details</p>`);
       const splitExact=message(`<p><span>${url.slice(0,-3)}</span><strong>${url.slice(-3)}</strong></p><p>More details</p>`);
+      const impersonatingSender='<article class="adn"><span class="gD" email="alerts@outside.example">Demo Bank Support</span>'
+        +'<div class="a3s aiL">Please reply with your OTP.</div></article>';
       await browser.route(provider.origin+'/**',route=>route.fulfill({status:200,contentType:'text/html',
         body:route.request().url().includes('agent007-links')?linkEvidence:
           route.request().url().includes('agent007-clipped')?clippedEvidence:
           route.request().url().includes('agent007-split-long')?splitLong:
           route.request().url().includes('agent007-split-exact')?splitExact:
+          route.request().url().includes('agent007-sender-name')?impersonatingSender:
           route.request().url().includes('agent007-single')?single:first+second+card}));
       await target.goto(provider.origin+'/agent007-thread');
       const tabId=await worker.evaluate(async origin=>{
@@ -704,6 +707,12 @@ try {
       await popup.locator('#webmail').click();
       await popup.getByRole('heading',{name:'Verified threat'}).waitFor();
       assert.equal(await worker.evaluate(()=>globalThis.agent007EmailCapture.urlText),url+'\nMore details');
+      if(gmail){
+        await target.goto(provider.origin+'/agent007-sender-name');
+        await popup.locator('#webmail').click();
+        await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
+        await popup.locator('#result > ul').getByText(/sender name mentions Demo Bank.*outside\.example/).waitFor();
+      }
     }
     await browser.close();
     browser=await launchBrowser();
