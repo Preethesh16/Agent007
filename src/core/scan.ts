@@ -5,6 +5,11 @@ import { smsLureEvidence } from './sms-evidence';
 export const MAX_TEXT = 16_384;
 export const MAX_TARGETS = 8;
 export const MAX_URL = 4096;
+// A textarea normalizes line endings. A CRLF pair can consume two input characters.
+export function previewScanText(text:string) {
+  const limit=MAX_TEXT+1;
+  return text.slice(0,2*limit).replace(/\r\n?/g,'\n').slice(0,limit);
+}
 export type Kind = 'email' | 'sms' | 'url' | 'website' | 'message';
 export type Verdict = 'verified_threat' | 'suspicious' | 'no_clear_indicators' | 'unable_to_assess';
 export type Coverage = 'observed' | 'unavailable' | 'error';

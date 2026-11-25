@@ -1,9 +1,13 @@
-import type { Assessment, Kind } from '../core/scan';
+import { MAX_TEXT, type Assessment, type Kind } from '../core/scan';
 import { feedbackReport, readFeedbackCounts, type Feedback } from '../core/feedback';
 import { highlightedEvidence } from '../core/highlights';
 export const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 export const status = (message: string) => { byId('status').textContent = message; };
-export const content = () => byId<HTMLTextAreaElement>('text').value;
+export function checkedScanText(text:string) {
+  if(text.length>MAX_TEXT) throw new Error('That text is too long. Choose a shorter excerpt and try again.');
+  return text;
+}
+export const content = () => checkedScanText(byId<HTMLTextAreaElement>('text').value);
 export const kind = () => byId<HTMLSelectElement>('kind').value as 'email'|'sms'|'url'|'message';
 const verdicts = {verified_threat:'Verified threat',suspicious:'Suspicious · verify independently',
   no_clear_indicators:'No clear indicators in available evidence',unable_to_assess:'Unable to assess'};

@@ -1,5 +1,6 @@
-import type { Assessment, ScanRequest } from '../core/scan';
+import { MAX_TEXT, previewScanText, type Assessment, type ScanRequest } from '../core/scan';
 import { companionNotice, type CompanionNotice } from '../core/companion';
+import { checkedScanText } from '../ui/render';
 import {watchWindow,type WindowWatchApi} from './window-watch-view';
 
 const api=(window as unknown as {companion:WindowWatchApi&{
@@ -49,26 +50,26 @@ function request(text:string):ScanRequest {
   try {const url=new URL(text); if(['http:','https:'].includes(url.protocol)) return {kind:'url',url:text};} catch {/* A message can contain prose. */}
   return {kind:/^(?:from|subject|reply-to):/im.test(text)?'email':'message',text};
 }
-const scan=(text:string)=>check(async()=>companionNotice(await api.scan(request(text)),'page'));
+const scan=(text:string)=>check(async()=>companionNotice(await api.scan(request(checkedScanText(text).trim())),'page'));
 mascot.addEventListener('click',()=>void expand(panel.hidden===true));
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!panel.hidden) void expand(false);});
 document.querySelector('#settings')?.addEventListener('click',()=>void api.settings());
 document.querySelector('#current')?.addEventListener('click',()=>void check(api.current));
 document.querySelector('#quick-check')?.addEventListener('submit',event=>{
   event.preventDefault();
-  if(sample.value.trim()) void scan(sample.value.trim());
+  if(sample.value.length>MAX_TEXT||sample.value.trim()) void scan(sample.value);
 });
 for(const event of ['dragover','drop']) document.addEventListener(event,e=>e.preventDefault());
 document.addEventListener('drop',event=>void (async()=>{
   const file=event.dataTransfer?.files[0];
   const uri=event.dataTransfer?.getData('text/uri-list').split(/\r?\n/).find(line=>line.trim()&&!line.startsWith('#'));
-  const text=(uri||event.dataTransfer?.getData('text/plain')||'').slice(0,16_384).trim();
+  const text=previewScanText(uri||event.dataTransfer?.getData('text/plain')||'');
   if(panel.hidden) await expand(true);
   if(file?.name.toLowerCase().endsWith('.eml')&&file.size<=5*1024*1024){
     await check(async()=>companionNotice(await api.email(await file.arrayBuffer()),'page'));
   } else if(file) {
     result.hidden=false;result.textContent='Drop an original .eml email under 5 MiB.';
-  } else if(text) { sample.value=text;await scan(text); }
+  } else if(text.length>MAX_TEXT||text.trim()) { sample.value=text;await scan(text); }
 })());
 function showNotice(report:CompanionNotice){
   noticeSource=report.source;

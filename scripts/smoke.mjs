@@ -72,6 +72,7 @@ await new Promise((done,reject)=>{
 });
 const origin='http://127.0.0.1:'+server.address().port;
 const url=origin+'/verified';
+const oversizedText='Heading\r\n'+'x'.repeat(16_384-'Heading\r\n'.length-url.length-1)+' '+url+'/different';
 const raceUrl=origin+'/verified-during-confirmation';
 const expiresAt=Date.now()+180_000;
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
@@ -536,6 +537,10 @@ try {
     await popup.locator('#text').fill('See '+url);
     await popup.locator('#scan').click();
     await popup.getByRole('heading',{name:'Verified threat'}).waitFor();
+    await popup.locator('#text').fill(oversizedText);
+    await popup.locator('#scan').click();
+    await popup.locator('#status').filter({hasText:/text is too long/}).waitFor();
+    assert.equal(await popup.locator('#result').isVisible(),false);
     const askUrl=askPage.url();
     const askSelectedUrl=()=>askMenu({url:askUrl,text:url});
     assert.equal((await askSelectedUrl()).verdict,'no_clear_indicators');
@@ -1052,6 +1057,26 @@ try {
     await win.locator('#check-open').click();
     await win.getByRole('heading',{name:'Verified threat'}).waitFor();
     assert.equal(await win.getByRole('button',{name:'Confirm and open'}).count(),0);
+    await electron.evaluate(({clipboard},text)=>{
+      const read=clipboard.readText;
+      clipboard.readText=()=>{clipboard.readText=read;return text;};
+    },oversizedText);
+    await win.locator('#paste').click();
+    await win.locator('#status').filter({hasText:/text is too long/}).waitFor();
+    assert.equal(await win.locator('#result').isVisible(),false);
+    assert.equal((await win.locator('#text').inputValue()).length,16_385);
+    await win.locator('#scan').click();
+    await win.locator('#status').filter({hasText:/text is too long/}).waitFor();
+    await pet.evaluate(text=>{
+      const dataTransfer=new DataTransfer();
+      dataTransfer.setData('text/plain',text);
+      document.body.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
+    },oversizedText);
+    await pet.locator('#result').filter({hasText:/text is too long/}).waitFor();
+    assert.equal(await pet.locator('#result').getAttribute('data-verdict'),null);
+    assert.equal((await pet.locator('#sample').inputValue()).length,16_385);
+    await pet.getByRole('button',{name:'Check',exact:true}).click();
+    await pet.locator('#result').filter({hasText:/text is too long/}).waitFor();
     await win.locator('#text').fill('https://dmeobank-verify.example/account');
     await win.locator('#check-open').click();
     await win.getByRole('heading',{name:/Suspicious/}).waitFor();

@@ -49,14 +49,14 @@ function showResult(result:Assessment,generation:number,surface:Kind|undefined,b
   review.append(button,status);
   byId('result').append(review);
 }
-async function scan(message:unknown,surface:Kind){
+async function scan(message:()=>unknown,surface:Kind){
   const generation=++scanGeneration;
   displayingBackground=false;
   hideScanFeedback();
   const result=byId('result');
   result.replaceChildren();
   result.hidden=true;
-  showResult(await request<Assessment>(message),generation,surface);
+  showResult(await request<Assessment>(message()),generation,surface);
 }
 async function showStatus(){
   const generation=++statusGeneration;
@@ -106,11 +106,11 @@ byId('scan-form').addEventListener('submit',event=>{
   event.preventDefault();
   void task(byId('scan'),async()=>{
     const type=kind();
-    await scan({type:'scan',request:type==='url'?{kind:type,url:content()}:{kind:type,text:content()}},type);
+    await scan(()=>({type:'scan',request:type==='url'?{kind:type,url:content()}:{kind:type,text:content()}}),type);
   });
 });
 for(const [control,type,surface] of [['page','page','website'],['webmail','email','email']] as const) byId(control).addEventListener('click',()=>
-  void task(byId(control),()=>scan({type},surface)));
+  void task(byId(control),()=>scan(()=>({type}),surface)));
 byId('background').addEventListener('change',()=>{
   const input=byId<HTMLInputElement>('background');
   const enabled=input.checked;

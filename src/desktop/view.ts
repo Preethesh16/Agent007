@@ -32,6 +32,7 @@ function editedInput(){
 }
 function beginScan(){
   clearOpen();
+  byId('result').hidden=true;
   hideScanFeedback();
   cloudPanel.hidden=true;
   cloudPanel.replaceChildren();
@@ -115,6 +116,8 @@ byId('paste').addEventListener('click',()=>void task(byId('paste'),async()=>{
   const pasted=await api.paste();
   byId<HTMLTextAreaElement>('text').value=pasted;
   editedInput();
+  beginScan();
+  content();
 }));
 byId('text').addEventListener('input',editedInput);
 byId('kind').addEventListener('change',editedInput);

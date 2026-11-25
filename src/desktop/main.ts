@@ -7,7 +7,7 @@ import { addFeedback, readFeedback, readFeedbackCounts } from '../core/feedback'
 import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../core/model';
 import { localWebRisk } from '../core/reputation';
 import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
-import { activeReputationMatch, assess, isScanRequest, MAX_TEXT, parseTarget, type Assessment } from '../core/scan';
+import { activeReputationMatch, assess, isScanRequest, parseTarget, previewScanText, type Assessment } from '../core/scan';
 import { nativeStatusLabels } from './native-status-labels';
 import { nativeStatusPath, readNativeStatus } from './native-status';
 import { connectNativeHost } from './native-messaging';
@@ -224,7 +224,10 @@ ipcMain.handle('scan', (event, request: unknown, model: unknown) => {
   const generation=beginExplanationScan();
   return allowedScan(request).then(assessment=>offerExplanation(assessment,model===true,generation));
 });
-ipcMain.handle('paste', async event => { sender(event); return (await clipboard.readText()).slice(0,MAX_TEXT); });
+ipcMain.handle('paste', async event => {
+  sender(event);
+  return previewScanText(await clipboard.readText());
+});
 ipcMain.handle('email', async (event, useModel: unknown) => {
   sender(event);
   invalidateOpen();

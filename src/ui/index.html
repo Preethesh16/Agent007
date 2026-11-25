@@ -16,7 +16,7 @@
 <div class="fields"><label for="kind">Input type</label><select id="kind">
 <option value="message">Message</option><option value="email">Email</option><option value="sms">SMS</option><option value="url">URL</option></select></div>
 <label for="text">Content to check</label>
-<textarea id="text" rows="5" maxlength="16384" placeholder="Paste a message or an HTTPS address"></textarea>
+<textarea id="text" rows="5" placeholder="Paste a message or an HTTPS address"></textarea>
 <div class="actions"><button id="scan" type="submit">Check content</button><button id="paste" type="button" class="secondary" hidden>Paste</button><button id="original" type="button" class="secondary" hidden>Open .eml</button><button id="check-open" type="button" class="secondary" hidden>Check and open</button><button id="page" type="button" class="secondary" hidden>Check this page</button><button id="webmail" type="button" class="secondary" hidden>Scan this email</button></div>
 <div id="model-opt" hidden><label class="check"><input type="checkbox" id="model"> Explain via local Ollama</label><p class="hint">Sends coded findings to Ollama on this device.</p></div>
 </form>
