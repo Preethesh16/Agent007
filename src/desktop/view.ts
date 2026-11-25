@@ -1,10 +1,11 @@
 import { nativeStatusLabels, type DesktopNativeState } from './native-status-labels';
 import type { Assessment, ScanRequest } from '../core/scan';
 import { byId, content, kind, render, task } from '../ui/render';
-type ScanReply = {assessment:Assessment;cloud?:{code:string;destination:string;payload:unknown}};
+type ScanReply = {assessment:Assessment;local?:string;cloud?:{code:string;destination:string;payload:unknown}};
 const api = (window as unknown as {agent007:{
   scan:(request:ScanRequest,model:boolean)=>Promise<ScanReply>;
-  explainCloud:(code:string)=>Promise<Assessment>;
+  explainLocal:(code:string)=>Promise<Assessment['model']>;
+  explainCloud:(code:string)=>Promise<Assessment['model']>;
   paste:()=>Promise<string>; email:(model:boolean)=>Promise<ScanReply|null>;
   osProtectionStatus:()=>Promise<DesktopNativeState>;
   policyStatus:()=>Promise<boolean>;
@@ -13,8 +14,30 @@ const api = (window as unknown as {agent007:{
 }}).agent007;
 for (const id of ['paste','original','check-open','model-opt']) byId(id).hidden=false;
 const useModel = () => byId<HTMLInputElement>('model').checked;
-function showScan(reply:ScanReply) {
+const cloudPanel=byId('cloud-explanation');
+let scanGeneration=0;
+function beginScan(){
+  cloudPanel.hidden=true;
+  cloudPanel.replaceChildren();
+  document.getElementById('local-explanation-status')?.remove();
+  return ++scanGeneration;
+}
+function showScan(reply:ScanReply,generation:number) {
+  if(generation!==scanGeneration) return;
   render(reply.assessment);
+  let cloudApplied=false;
+  if(reply.local) {
+    const status=document.createElement('p');
+    status.className='hint';
+    status.id='local-explanation-status';
+    status.textContent='Reviewing evidence with the local model…';
+    byId('result').append(status);
+    void api.explainLocal(reply.local).catch(()=>undefined).then(model=>{
+      if(generation!==scanGeneration||cloudApplied) return;
+      if(model) render({...reply.assessment,model});
+      else status.textContent='Local explanation unavailable. Showing the detector’s findings.';
+    });
+  }
   if(!reply.cloud) return;
   const {destination,payload,code}=reply.cloud;
   const details=document.createElement('details');
@@ -22,13 +45,22 @@ function showScan(reply:ScanReply) {
   const note=document.createElement('p'); note.textContent='Send these coded findings once to '+destination+'.';
   const preview=document.createElement('pre'); preview.textContent=JSON.stringify(payload,null,2);
   const button=document.createElement('button'); button.type='button'; button.textContent='Send once and explain';
+  const status=document.createElement('p'); status.className='hint';
   button.addEventListener('click',()=>void task(button,async()=>{
     button.disabled=true;
-    const result=await api.explainCloud(code);
-    if(details.isConnected) render(result);
+    const model=await api.explainCloud(code).catch(()=>undefined);
+    if(generation!==scanGeneration) return;
+    if(!model) {
+      status.textContent='Cloud explanation unavailable. Showing the existing findings.';
+      return;
+    }
+    cloudApplied=true;
+    render({...reply.assessment,model});
+    cloudPanel.hidden=true;
   }));
-  details.append(title,note,preview,button);
-  byId('result').append(details);
+  details.append(title,note,preview,button,status);
+  cloudPanel.append(details);
+  cloudPanel.hidden=false;
 }
 const protection=byId('protection-status');
 protection.textContent='Manual checks are ready. Browser and OS protection are managed separately.';
@@ -45,18 +77,22 @@ setInterval(()=>void refreshOsStatus(),5000);
 byId('scan-form').addEventListener('submit',event=>{
   event.preventDefault();
   void task(byId('scan'),async()=>{
+    const generation=beginScan();
     const type=kind();
-    showScan(await api.scan(type==='url'?{kind:type,url:content()}:{kind:type,text:content()},useModel()));
+    showScan(await api.scan(type==='url'?{kind:type,url:content()}:{kind:type,text:content()},useModel()),generation);
   });
 });
 byId('paste').addEventListener('click',()=>void task(byId('paste'),async()=>{
   byId<HTMLTextAreaElement>('text').value=await api.paste();
 }));
 byId('original').addEventListener('click',()=>void task(byId('original'),async()=>{
-  const result=await api.email(useModel());if(result) showScan(result);
+  const generation=beginScan();
+  const result=await api.email(useModel());if(result) showScan(result,generation);
 }));
 byId('check-open').addEventListener('click',()=>void task(byId('check-open'),async()=>{
+  const generation=beginScan();
   const result=await api.checkOpen(content());
+  if(generation!==scanGeneration) return;
   render(result.assessment,result.code ? ()=>api.open(result.code!) : undefined);
 }));
 byId('policy').addEventListener('click',()=>void task(byId('policy'),async()=>{

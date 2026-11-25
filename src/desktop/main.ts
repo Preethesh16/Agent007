@@ -26,23 +26,37 @@ const policyLookup = async (url:string) => {
   if(signed.match || !reputation) return signed;
   return reputation(url);
 };
-let cloudTicket: {code:string; result:Assessment; expiresAt:number}|undefined;
-function offerCloud(result:Assessment) {
-  cloudTicket = endpoint && result.evidence.length ? {code:crypto.randomUUID(),result,expiresAt:Date.now()+60_000} : undefined;
-  return {assessment:result, cloud:cloudTicket && {
-    code:cloudTicket.code, destination:new URL(endpoint!).origin, payload:{...modelPreview(result),action:result.action},
-  }};
+type ExplanationTarget = 'local'|'cloud';
+const explanationTickets=new Map<string,{target:ExplanationTarget;result:Assessment;expiresAt:number}>();
+function offerExplanation(result:Assessment,useModel:boolean) {
+  const now=Date.now();
+  for(const [code,ticket] of explanationTickets) if(ticket.expiresAt<=now) explanationTickets.delete(code);
+  const issue=(target:ExplanationTarget)=>{
+    while(explanationTickets.size>=8) explanationTickets.delete(explanationTickets.keys().next().value!);
+    const code=crypto.randomUUID();
+    explanationTickets.set(code,{target,result,expiresAt:now+60_000});
+    return code;
+  };
+  const hasEvidence=result.evidence.length>0;
+  return {assessment:result,
+    local:useModel&&hasEvidence?issue('local'):undefined,
+    cloud:endpoint&&hasEvidence?{
+      code:issue('cloud'),destination:new URL(endpoint).origin,payload:{...modelPreview(result),action:result.action},
+    }:undefined,
+  };
+}
+function takeExplanation(code:unknown,target:ExplanationTarget) {
+  if(typeof code!=='string') throw new Error('Run a current manual scan first.');
+  const ticket=explanationTickets.get(code);
+  if(!ticket||ticket.target!==target||ticket.expiresAt<=Date.now()) throw new Error('Run a current manual scan first.');
+  explanationTickets.delete(code);
+  return ticket.result;
 }
 
-const allowedScan = async (request: unknown, useModel = false) => {
-  if (!isScanRequest(request)) throw new Error('Invalid scan request.');
-  const assessment = await assess(request,policyLookup);
-  if (useModel) {
-    try { assessment.model = await explainLocally(assessment,fetch,Number(process.env.AGENT007_OLLAMA_PORT??11434)); }
-    catch { /* The local assessment remains valid. */ }
-  }
-  return assessment;
-};
+function allowedScan(request:unknown) {
+  if(!isScanRequest(request)) throw new Error('Invalid scan request.');
+  return assess(request,policyLookup);
+}
 
 const policyFile = () => join(app.getPath('userData'),'signed-policy.json');
 async function restorePolicy() {
@@ -76,7 +90,7 @@ function sender(event: Electron.IpcMainInvokeEvent) {
 }
 ipcMain.handle('scan', (event, request: unknown, model: unknown) => {
   sender(event);
-  return allowedScan(request, model === true).then(offerCloud);
+  return allowedScan(request).then(assessment=>offerExplanation(assessment,model===true));
 });
 ipcMain.handle('paste', async event => { sender(event); return (await clipboard.readText()).slice(0,MAX_TEXT); });
 ipcMain.handle('email', async (event, useModel: unknown) => {
@@ -87,14 +101,17 @@ ipcMain.handle('email', async (event, useModel: unknown) => {
   if (result.canceled) return null;
   const file = result.filePaths[0];
   if (!file.toLowerCase().endsWith('.eml') || (await stat(file)).size > MAX_MIME) throw new Error('Choose an original .eml under 5 MiB.');
-  return offerCloud(await allowedScan(await parseEmail(await readFile(file)), useModel === true));
+  return offerExplanation(await allowedScan(await parseEmail(await readFile(file))),useModel===true);
 });
-ipcMain.handle('cloud-explain',async (event, code: unknown) => {
+ipcMain.handle('local-explain',(event,code:unknown)=>{
   sender(event);
-  const ticket=cloudTicket; cloudTicket=undefined;
-  if(!ticket || ticket.expiresAt<Date.now() || code!==ticket.code || !endpoint) throw new Error('Run a current manual scan first.');
-  const model=await explainInCloud(endpoint,ticket.result).catch(()=>undefined);
-  return { ...ticket.result, model:model??ticket.result.model };
+  const assessment=takeExplanation(code,'local');
+  return explainLocally(assessment,fetch,Number(process.env.AGENT007_OLLAMA_PORT??11434)).catch(()=>undefined);
+});
+ipcMain.handle('cloud-explain',(event,code:unknown)=>{
+  sender(event);
+  const assessment=takeExplanation(code,'cloud');
+  return endpoint?explainInCloud(endpoint,assessment).catch(()=>undefined):undefined;
 });
 ipcMain.handle('os-protection-status',event=>{sender(event);return osProtection();});
 ipcMain.handle('policy-status',event=>{sender(event);return Boolean(policy && policy.expiresAt>Date.now());});

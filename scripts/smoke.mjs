@@ -10,6 +10,7 @@ import { _electron, chromium } from 'playwright';
 import electronPath from 'electron';
 
 const temporary = await mkdtemp(join(tmpdir(),'agent007-smoke-'));
+let heldReview;
 const server = createServer(async (req,res)=>{
   if(req.method==='POST'&&req.url==='/api/chat') {
     const chunks=[];
@@ -20,19 +21,28 @@ const server = createServer(async (req,res)=>{
     }
     const payload=JSON.parse(modelRequest);
     if(payload.tools) {
+      const evidence=JSON.parse(payload.messages[1].content).evidence;
+      const payment=evidence.find(item=>item.code==='payment_request');
       res.writeHead(200,{'content-type':'application/json'});
       res.end(JSON.stringify({message:{tool_calls:[{function:{
-        name:'review_email_findings',arguments:{evidenceIds:['E1']},
+        name:'review_email_findings',arguments:{evidenceIds:[payment.id]},
       }}]}}));
       return;
     }
     const reviewed=payload.messages.at(-1);
+    const finding=reviewed?.role==='tool'&&JSON.parse(reviewed.content)[0];
     if(reviewed?.role!=='tool'||reviewed.tool_name!=='review_email_findings'
-      ||!JSON.parse(reviewed.content)[0]?.interpretation.includes('payment')) {
+      ||!finding?.interpretation.includes('payment')) {
       res.writeHead(400).end();return;
     }
+    const pending=heldReview;
+    if(pending){
+      heldReview=undefined;
+      pending.arrived();
+      await pending.release;
+    }
     res.writeHead(200,{'content-type':'application/json'});
-    res.end(JSON.stringify({message:{content:JSON.stringify({evidenceIds:['E1'],action:'verify_payment'})}}));
+    res.end(JSON.stringify({message:{content:JSON.stringify({evidenceIds:[finding.id],action:'verify_payment'})}}));
     return;
   }
   res.setHeader('content-type','text/html');
@@ -49,6 +59,20 @@ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
 const key=publicKey.export({type:'spki',format:'der'}).toString('base64');
 const raw=Buffer.from(JSON.stringify({version:1,expiresAt,rules:[{kind:'url',target:url,expiresAt,source:'local smoke fixture'}]}));
 const envelope={payload:raw.toString('base64'),signature:sign(null,raw,privateKey).toString('base64')};
+function holdModelReply(){
+  let arrived,release;
+  const response=new Promise(resolve=>{release=resolve;});
+  const received=new Promise(resolve=>{arrived=resolve;});
+  heldReview={arrived,release:response};
+  return {received:async()=>{
+    let timeout;
+    try {
+      await Promise.race([received,new Promise((_,reject)=>{
+        timeout=setTimeout(()=>reject(new Error('Local model did not request a detector review.')),2500);
+      })]);
+    } finally {clearTimeout(timeout);}
+  },release};
+}
 const fixturePath=join(temporary,'signed-policy.json');
 await writeFile(fixturePath,JSON.stringify(envelope));
 let electron,browser;
@@ -150,7 +174,7 @@ try {
     await writeFile(nativeStatus,JSON.stringify({schema:1,platform:process.platform,state:'active',
       reportedAt,validUntil:reportedAt+25_000}));
     electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key,
-      AGENT007_NATIVE_STATUS_FILE:nativeStatus}});
+      AGENT007_NATIVE_STATUS_FILE:nativeStatus,AGENT007_OLLAMA_PORT:String(server.address().port)}});
     const win=await electron.firstWindow();
     if(process.platform!=='darwin') {
       await win.getByText('OS filter recently reported active endpoint rules.').waitFor();
@@ -163,6 +187,41 @@ try {
     await win.locator('#text').fill('Urgent! Demo Bank, verify your account immediately at https://lookalike.example/');
     await win.locator('#scan').click();
     await win.getByRole('heading',{name:/Suspicious/}).waitFor();
+    await win.locator('#kind').selectOption('email');
+    const explainPayment=async()=>{
+      await win.locator('#model').check();
+      await win.locator('#text').fill('Urgent. Please update the bank account details for your next payment.');
+      await win.locator('#scan').click();
+      await win.locator('#local-explanation-status').waitFor({timeout:2000}).catch(async error=>{
+        throw new Error('Expected pending local explanation. Status: '+await win.locator('#status').textContent()
+          +' Result: '+await win.locator('#result').textContent(),{cause:error});
+      });
+      assert.match(await win.locator('#local-explanation-status').textContent(),/Reviewing evidence/);
+      await win.getByRole('heading',{name:/Suspicious/}).waitFor();
+    };
+    const review=holdModelReply();
+    try {
+      await explainPayment();
+      await review.received();
+      assert.equal(await win.locator('#result > ul > li').count(),2);
+      review.release();
+      await win.locator('#local-explanation-status').waitFor({state:'detached',timeout:2500});
+      assert.equal(await win.locator('#result > ul > li').count(),1);
+      assert.match(await win.locator('#result > ul > li').textContent(),/new payment instructions/);
+    } finally {review.release();heldReview=undefined;}
+    const superseded=holdModelReply();
+    try {
+      await explainPayment();
+      await superseded.received();
+      await win.locator('#model').uncheck();
+      await win.locator('#text').fill('See you tomorrow.');
+      await win.locator('#scan').click();
+      const cleared=win.getByRole('heading',{name:'No clear indicators in available evidence'});
+      await cleared.waitFor();
+      superseded.release();
+      await new Promise(resolve=>setTimeout(resolve,200));
+      assert.equal(await cleared.isVisible(),true);
+    } finally {superseded.release();heldReview=undefined;}
     await electron.evaluate(({dialog},path)=>{
       dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]});
     },fixturePath);
@@ -176,7 +235,7 @@ try {
     await win.locator('#check-open').click();
     await win.getByRole('heading',{name:/Suspicious/}).waitFor();
     await win.getByRole('button',{name:'Confirm and open'}).waitFor();
-    console.log('Desktop smoke passed: scan, signed policy import and verified Check and open.');
+    console.log('Desktop smoke passed: immediate scan, late model reply isolation, signed policy import and verified Check and open.');
     await electron.close(); electron=undefined;
     electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key}});
     const relaunched=await electron.firstWindow();
