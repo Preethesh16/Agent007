@@ -21,6 +21,8 @@ On Linux with the packaged app and the [native host registered](#browser-to-desk
 
 If the browser switches tabs or reloads an inspected page during a check, the companion asks you to check again. The browser compares the inspected document with the active document before sending the result. [Chrome script injection results](https://developer.chrome.com/docs/extensions/reference/api/scripting#type-InjectionResult)
 
+**Check this page** and **Scan this email** also ask you to retry if the active browser document changed during the check.
+
 Enable **Watch visible WhatsApp and Messages chats** separately to check rendered messages in the visible active WhatsApp Web or Google Messages for Web tab. Agent007 samples up to four on-screen message elements about every 3.5 seconds and rechecks them when signed URL rules change or expire. It shows recent results in the raccoon's panel and lights the amber dot for alerts. Use **Try experimental website and chat alerts** to also see suspicious chat alerts during the pilot. Pausing chat watch or disconnecting the browser clears its chat alert. The browser sends the desktop a verdict and a fixed explanation. Message text, sender metadata and chat link URLs stay in the extension. Automatic layout support may vary as those services change.
 
 The next chat check clears the companion notice if the source message is no longer visible or the active tab has changed to an unsupported page. If several visible messages are eligible, the companion shows the strongest finding.

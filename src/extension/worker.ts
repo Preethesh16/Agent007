@@ -5,6 +5,7 @@ import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } 
 import { capture, webmailHosts } from './capture';
 import { showPageWarning } from './warning';
 import { watchPageForms } from './page-watch';
+import { matchesPage } from './page-identity';
 import { desktopCompanion } from './companion';
 import { chatHost } from './chat-capture';
 declare const AGENT007_POLICY_KEY: string;
@@ -18,7 +19,9 @@ let pageResultsQueue=Promise.resolve();
 let feedbackQueue=Promise.resolve();
 const warningHistoryKey='pageWarningHistory';
 const repeatWarningMs=15*60_000;
+const pageChanged='The browser page changed. Run the check again.';
 const navigations=new Map<number,object>();
+type PageIdentity={url:string;documentId:string};
 type RedirectTarget={token:string;url:string};
 type StoredAssessment=Assessment & {background:boolean;kind:ScanRequest['kind']};
 
@@ -107,6 +110,17 @@ async function pageEvidence(tabId:number,mode:'website'|'email') {
 }
 const companion=desktopCompanion(scan,id=>pageEvidence(id,'website'),async()=>(await config()).policy);
 
+async function scanActivePage(mode:'website'|'email'){
+  const id=await activeTab();
+  const {url}=await chrome.tabs.get(id);
+  if(!url) throw new Error('This browser page could not be inspected.');
+  const page=await pageEvidence(id,mode);
+  if(mode==='website'&&page.request.url&&page.request.url!==url) throw new Error(pageChanged);
+  const result=await scan(page.request);
+  if(!await matchesPage(id,url,page.documentId)||await activeTab()!==id) throw new Error(pageChanged);
+  return result;
+}
+
 function warnAboutPage(tabId:number,documentId:string,navigation:object,url:string,
   verdict:'suspicious'|'verified_threat'|undefined,evidence:Observation[],deadline?:number){
   const next=warningsQueue.then(async()=>{
@@ -134,9 +148,10 @@ function warnAboutPage(tabId:number,documentId:string,navigation:object,url:stri
   warningsQueue=next.catch(()=>{});
   return warningsQueue;
 }
-async function record(tabId:number, request:ScanRequest, background?:{documentId:string;navigation:object}) {
+async function record(tabId:number, request:ScanRequest, background?:{documentId:string;navigation:object}, manual?:PageIdentity) {
   const result=await scan(request);
   const publish=serializePageResults(async()=>{
+    if(manual&&!await matchesPage(tabId,manual.url,manual.documentId)) throw new Error(pageChanged);
     if(background) {
       const {enabled,experimentalAdvisories}=await config();
       if(!enabled||navigations.get(tabId)!==background.navigation) return;
@@ -214,9 +229,13 @@ chrome.contextMenus.onClicked.addListener((info,tab)=>{
   void (async()=>{
     if(info.linkUrl) await record(id,{kind:'url',url:info.linkUrl,text:info.selectionText?.slice(0,16_384)});
     else if(info.selectionText) await record(id,{kind:'message',text:info.selectionText.slice(0,16_384)});
-    else await record(id,(await pageEvidence(id,'website')).request);
+    else if(tab.url){
+      const page=await pageEvidence(id,'website');
+      if(page.request.url&&page.request.url!==tab.url) throw new Error(pageChanged);
+      await record(id,page.request,undefined,{url:tab.url,documentId:page.documentId});
+    }
     await chrome.action.openPopup();
-  })().catch(()=>{void chrome.action.setBadgeText({tabId:id,text:'!'});});
+  })().catch(()=>{});
 });
 chrome.runtime.onMessage.addListener((message,sender,send)=>{
   if(sender.id!==chrome.runtime.id) return false;
@@ -276,7 +295,7 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         return;
       }
       case 'page': case 'email':
-        return scan((await pageEvidence(await activeTab(),message.type==='email'?'email':'website')).request);
+        return scanActivePage(message.type==='email'?'email':'website');
       case 'latest': {
         const key='result:'+await activeTab();
         const result=(await chrome.storage.session.get(key))[key] as StoredAssessment|undefined;

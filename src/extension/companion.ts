@@ -3,6 +3,7 @@ import { activeRules, exactLookup, type Policy } from '../core/policy';
 import { assess, parseTarget, type Assessment, type ScanRequest } from '../core/scan';
 import { captureVisibleChat, chatHost, chatOrigins } from './chat-capture';
 import { webmailHosts } from './capture';
+import { matchesPage } from './page-identity';
 
 export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>,
   website:(tabId:number)=>Promise<{request:ScanRequest;documentId:string}>, readPolicy:()=>Promise<Policy|undefined>) {
@@ -122,11 +123,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
         if(page?.request.url&&page.request.url!==tab.url){changed();return;}
         const request:ScanRequest=page?.request??{kind:'url',url:parsed?.url};
         const report=companionNotice(await scan(request),'page',formDowngradeSupported);
-        if(page){
-          // Compare against the current top-level document, including same-address reloads.
-          const [current]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>location.href});
-          if(current?.documentId!==page.documentId||current.result!==tab.url){changed();return;}
-        }
+        if(page&&!await matchesPage(tab.id,tab.url,page.documentId)){changed();return;}
         const activeTab=await active();
         if(activeTab?.id!==tab.id||activeTab.url!==tab.url||activeTab.status==='loading'
           ||activeTab.pendingUrl&&activeTab.pendingUrl!==tab.url){changed();return;}

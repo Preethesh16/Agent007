@@ -150,6 +150,36 @@ try {
     const id=new URL(worker.url()).hostname;
     const popup=await browser.newPage();
     await popup.goto('chrome-extension://'+id+'/index.html');
+    const holdCapture=async(mode)=>{
+      await worker.evaluate(mode=>{
+        let armed=true;
+        const execute=chrome.scripting.executeScript.bind(chrome.scripting);
+        globalThis.agent007RestoreCapture=()=>{
+          chrome.scripting.executeScript=execute;
+          globalThis.agent007ReleaseCapture?.();
+          delete globalThis.agent007RestoreCapture;
+          delete globalThis.agent007ReleaseCapture;
+        };
+        chrome.scripting.executeScript=async details=>{
+          const completed=await execute(details);
+          if(armed&&details.args?.[0]===mode){
+            armed=false;
+            await new Promise(resolve=>{globalThis.agent007ReleaseCapture=resolve;});
+          }
+          return completed;
+        };
+      },mode);
+      return {
+        received:()=>worker.evaluate(async()=>{
+          for(let attempt=0;attempt<40;attempt++){
+            if(globalThis.agent007ReleaseCapture) return;
+            await new Promise(done=>setTimeout(done,50));
+          }
+          throw new Error('The browser page was not captured.');
+        }),
+        release:()=>worker.evaluate(()=>globalThis.agent007RestoreCapture()),
+      };
+    };
     const setAdvisories=async enabled=>{
       await popup.locator('#experimental-advisories').setChecked(enabled);
       await popup.waitForFunction(async expected=>{
@@ -266,33 +296,12 @@ try {
       await pet.getByRole('button',{name:'Current browser page'}).click();
       await pet.locator('#result').filter({hasText:/A sensitive form points to an unencrypted HTTP address/}).waitFor();
       const changePageDuringScan=async(change)=>{
-        await worker.evaluate(()=>{
-          const execute=chrome.scripting.executeScript.bind(chrome.scripting);
-          globalThis.agent007RestoreCapture=()=>{
-            chrome.scripting.executeScript=execute;
-            globalThis.agent007ReleaseCapture?.();
-            delete globalThis.agent007RestoreCapture;
-            delete globalThis.agent007ReleaseCapture;
-          };
-          chrome.scripting.executeScript=async details=>{
-            const completed=await execute(details);
-            if(details.args?.[0]==='website'){
-              await new Promise(resolve=>{globalThis.agent007ReleaseCapture=resolve;});
-            }
-            return completed;
-          };
-        });
+        const pending=await holdCapture('website');
         try {
           await pet.getByRole('button',{name:'Current browser page'}).click();
-          await worker.evaluate(async()=>{
-            for(let attempt=0;attempt<40;attempt++){
-              if(globalThis.agent007ReleaseCapture) return;
-              await new Promise(done=>setTimeout(done,50));
-            }
-            throw new Error('The companion did not capture the browser page.');
-          });
+          await pending.received();
           await change();
-        } finally {await worker.evaluate(()=>globalThis.agent007RestoreCapture());}
+        } finally {await pending.release();}
         await pet.locator('#result').filter({hasText:/The browser page changed/}).waitFor({timeout:6000});
       };
       await changePageDuringScan(()=>page.reload());
@@ -646,6 +655,7 @@ try {
       };
     });
     for(const fixture of webmail){
+      await worker.evaluate(()=>{globalThis.agent007BackgroundCaptures=[];});
       const provider=new URL(fixture.href);
       const gmail=provider.hostname==='mail.google.com';
       const body=gmail?'class="a3s aiL"':'data-testid="message-body"';
@@ -753,6 +763,18 @@ try {
         await popup.locator('#webmail').click();
         await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
         await popup.locator('#result > ul').getByText(/sender name mentions Demo Bank.*outside\.example/).waitFor();
+        for(const [mode,button] of [['email','#webmail'],['website','#page']]){
+          const pending=await holdCapture(mode);
+          try {
+            await popup.locator(button).click();
+            await pending.received();
+            await target.reload();
+          } finally {await pending.release();}
+          await popup.getByText('The browser page changed. Run the check again.').waitFor();
+          assert.equal(await popup.locator('#result').isVisible(),false);
+        }
+        await popup.locator('#webmail').click();
+        await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
       }
     }
     await browser.close();
