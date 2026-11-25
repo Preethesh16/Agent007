@@ -20,11 +20,22 @@ test('the SMS audit reports candidate gains and rejects prediction IDs outside t
     const run=()=>spawnSync(process.execPath,['--import','tsx','scripts/evaluate.ts',audit,`--sms-candidate=${candidate}`],{encoding:'utf8'});
     const result=run();
     assert.equal(result.status,0,result.stderr);
-    const {overall}=JSON.parse(result.stdout);
+    const {overall,quality}=JSON.parse(result.stdout);
     assert.equal(overall.fused.truePositive,0);
     assert.equal(overall.smsFusedWithCandidate.cases,2);
     assert.equal(overall.smsFusedWithCandidate.truePositive,1);
     assert.equal(overall.smsFusedWithCandidate.falsePositive,0);
+    const [sms,url]=quality.bySurface;
+    assert.equal(sms.surface,'sms');
+    assert.equal(sms.legitimateCases,1);
+    assert.equal(sms.falseWarningCases,0);
+    assert.equal(sms.unlistedFraudCases,1);
+    assert.equal(sms.baselines.length,3);
+    assert.equal(sms.withinFalseWarningTarget,true);
+    assert.equal(sms.meetsRecallLiftTarget,false);
+    assert.ok(sms.baselines.every((baseline:{pairedLift:{ci95:number[]}})=>
+      baseline.pairedLift.ci95[0]!<0&&baseline.pairedLift.ci95[1]!>0));
+    assert.equal(url.withinFalseWarningTarget,null);
     assert.ok(!result.stdout.includes('Please check'));
     await writeFile(candidate,'["url-fraud"]');
     assert.match(run().stderr,/Invalid SMS candidate predictions/);

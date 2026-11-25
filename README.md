@@ -78,6 +78,8 @@ The desktop can use Google's [open-source Web Risk Update client](https://github
 
 See the [public SMS audit](research/sms-public-audit.md) for the measured coverage gap on published message corpora. The [candidate comparison](research/sms-candidate-experiment.md) records why the alternative model remains experimental.
 
+The evaluation's `quality` section reports the legitimate warning rate and the paired recall difference on unlisted fraud for each scan type. It shows the count behind each estimate and checks the pilot's proposed thresholds of 1% false warnings and a 10 percentage-point recall lift. The paired intervals are record-level and assume independent observations. To validate the gate, freeze thresholds and baseline choices before testing a representative holdout split by time and campaign.
+
 ### Desktop bundle
 
 Run `npm run package:desktop` on the target OS to generate a standalone desktop bundle under `dist/packaged`. Platform-native protection is installed separately. These bundles are built for pilot development. Use your platform signing and distribution process for a production release.
