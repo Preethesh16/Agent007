@@ -125,6 +125,25 @@ test('original MIME finds inert HTML link and checks displayed-vs-real destinati
   assert.equal(result.coverage.authentication,'unavailable');
   await assert.rejects(parseEmail(new Uint8Array(0)));
 });
+test('sender coverage uses the parsed mailbox rather than addresses printed in its display name',async()=>{
+  const input=await parseEmail(Buffer.from('From: "Demo Bank alerts@demobank.example Support" <person@external.example>\r\n'+
+    'Reply-To: replies@demobank.example\r\nSubject: Sign in\r\nAuthentication-Results: attacker.example; dmarc=pass\r\n'+
+    '\r\nPlease verify your account.'));
+  assert.equal(input.from,'person@external.example');
+  assert.match(input.fromName??'',/Demo Bank/);
+  const result=await assess(input,noMatch);
+  assert.equal(result.verdict,'suspicious');
+  assert.equal(result.coverage.authentication,'unavailable');
+  assert.match(result.evidence.find(item=>item.code==='reply_mismatch')?.detail??'',/Sender uses external\.example/);
+  assert.ok(result.evidence.some(item=>item.code==='claimed_brand'));
+  const manual=await assess({...input,from:'"Support copy@demobank.example Queue" <person@external.example>'},noMatch);
+  assert.ok(manual.evidence.some(item=>item.code==='reply_mismatch'));
+  const ambiguous=await parseEmail(Buffer.from('From: one@example.net\r\nFrom: two@example.com\r\n'+
+    'Reply-To: first@example.net, second@example.com\r\n\r\nHi.'));
+  assert.equal(ambiguous.from,undefined);
+  assert.equal(ambiguous.replyTo,undefined);
+  assert.equal((await assess(ambiguous,noMatch)).coverage.sender,'unavailable');
+});
 test('structured email only checks hrefs and standalone URLs for reputation',async () => {
   const label='https://listed.example/';
   const actual='https://actual.example/';

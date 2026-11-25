@@ -15,38 +15,49 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
   if(mode==='email'){
     const gmail=location.hostname===hosts.gmail;
     const selector=gmail?'.adn .a3s.aiL':hosts.outlook.includes(location.hostname)?'[data-testid="message-body"]':undefined;
-    const displayed=selector?Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(visible):[];
+    if(!selector) return;
+    const displayed=Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(visible);
+    const destinations=(root:HTMLElement,range?:Range)=>{
+      const links=Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href]'))
+        .filter(link=>(!range||range.intersectsNode(link))&&visible(link)).slice(0,16)
+        .flatMap(link=>link.href.length<=4096?[{url:link.href,label:cap(link.innerText,320)}]:[]);
+      let urlText='';
+      const nodes=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+      for(let node=nodes.nextNode();node&&urlText.length<16_384;node=nodes.nextNode()) {
+        const parent=node.parentElement;
+        if(!parent||parent.closest('a[href],script,style,template,noscript')||!visible(parent)
+          ||range&&!range.intersectsNode(node)) continue;
+        const start=node===range?.startContainer?range.startOffset:0;
+        const end=node===range?.endContainer?range.endOffset:undefined;
+        const fragment=(node.nodeValue??'').slice(start,end);
+        urlText+=(fragment+'\n').slice(0,16_384-urlText.length);
+      }
+      return {links,urlText};
+    };
     if(selection&&selected){
       const anchor=displayed.find(body=>body.contains(selected.anchorNode));
       const focus=displayed.find(body=>body.contains(selected.focusNode));
-      if(selected.rangeCount!==1||anchor!==focus) return;
+      if(selected.rangeCount!==1||anchor!==focus||displayed.length&&!anchor) return;
       const range=selected.getRangeAt(0);
       if(displayed.some(body=>body!==anchor&&range.intersectsNode(body))) return;
-      return {kind:'email',text:selection};
+      return {kind:'email',text:selection,...(anchor?destinations(anchor,range):{})};
     }
     if(displayed.length!==1) return;
     const root=displayed[0];
     let from: string | undefined;
+    let fromName: string | undefined;
     let subject: string | undefined;
     if(gmail){
-      const headers=Array.from(root.closest('.adn')?.querySelectorAll('.gD[email]')??[])
+      const headers=Array.from(root.closest('.adn')?.querySelectorAll<HTMLElement>('.gD[email]')??[])
         .filter(header=>!root.contains(header)&&visible(header));
-      if(headers.length===1) from=cap(headers[0].getAttribute('email'));
+      if(headers.length===1){
+        from=cap(headers[0].getAttribute('email'));
+        fromName=cap(headers[0].innerText,320);
+      }
       const title=document.querySelector<HTMLElement>('.hP');
       if(title&&visible(title)) subject=cap(title.innerText,512);
     }
-    const links=Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href]'))
-      .filter(visible).slice(0,16)
-      .flatMap(link=>link.href.length<=4096?[{url:link.href,label:cap(link.innerText,320)}]:[]);
-    let urlText='';
-    const nodes=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
-    for(let node=nodes.nextNode();node&&urlText.length<16_384;node=nodes.nextNode()) {
-      const parent=node.parentElement;
-      if(parent&&!parent.closest('a[href],script,style,template,noscript')&&visible(parent)) {
-        urlText+=(node.nodeValue+'\n').slice(0,16_384-urlText.length);
-      }
-    }
-    return {kind:'email',from,text:cap([subject,root.innerText].filter(Boolean).join('\n')),links,urlText};
+    return {kind:'email',from,fromName,text:cap([subject,root.innerText].filter(Boolean).join('\n')),...destinations(root)};
   }
   const root=document.body;
   if(!root) return;

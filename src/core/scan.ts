@@ -14,7 +14,7 @@ export type Observation = {
   detail: string;
 };
 export type ScanRequest = {
-  kind: Kind; text?: string; urlText?: string; url?: string; from?: string; replyTo?: string;
+  kind: Kind; text?: string; urlText?: string; url?: string; from?: string; fromName?: string; replyTo?: string;
   links?: {url: string; label?: string}[]; formActions?: string[];
   sensitiveForm?: boolean; attachmentCount?: number; qrCount?: number;
 };
@@ -76,6 +76,7 @@ export function isScanRequest(value: unknown): value is ScanRequest {
   const r = value as ScanRequest;
   return ['email','sms','url','website','message'].includes(r.kind)
     && [r.text,r.url,r.from,r.replyTo].every(v => v === undefined || typeof v === 'string' && v.length <= MAX_TEXT)
+    && (r.fromName === undefined || r.kind==='email' && typeof r.fromName === 'string' && r.fromName.length <= 320)
     && (r.urlText === undefined || (r.kind === 'email' || r.kind === 'sms')
       && typeof r.urlText === 'string' && r.urlText.length <= MAX_TEXT)
     && (r.links === undefined || Array.isArray(r.links) && r.links.length <= 24
@@ -88,7 +89,9 @@ export function isScanRequest(value: unknown): value is ScanRequest {
 }
 
 function addressDomain(value?: string) {
-  const domain = value?.match(/@([a-z0-9.-]+)(?=[>\s,]|$)/i)?.[1];
+  const raw=value?.trim();
+  const mailbox=raw?.match(/^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"\s*|[^"<>,;]*)<([^<>]+)>$/u)?.[1].trim()??raw;
+  const domain = mailbox?.match(/^(?:[^\s"<>,;@]+|"(?:[^"\\\r\n]|\\[^\r\n])*")@([\p{L}\p{M}\p{N}.-]+)$/u)?.[1];
   return domain ? parseTarget('https://' + domain)?.domain : undefined;
 }
 const patterns = {
@@ -110,7 +113,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   const website = request.kind==='website';
   const primaryPage = parseTarget(request.url ?? '');
   const body = (request.text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
-  const identity = [request.from ?? '',body].join(' ');
+  const identity = [request.fromName ?? '',request.from ?? '',body].join(' ');
   const brand = brands.find(b => b.aliases.test(identity));
   const account = patterns.account.test(body.replace(standaloneCredentialAdvisory,'$1'));
   const payment = patterns.payment.test(body);

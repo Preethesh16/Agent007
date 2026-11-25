@@ -1,4 +1,4 @@
-import { simpleParser } from 'mailparser';
+import { simpleParser, type AddressObject } from 'mailparser';
 import { parse } from 'parse5';
 import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
@@ -40,6 +40,12 @@ function readHtml(html: string) {
 export async function parseEmail(raw: Uint8Array): Promise<ScanRequest> {
   if (!raw.byteLength || raw.byteLength > MAX_MIME) throw new Error('The original email must be between 1 byte and 5 MiB.');
   const mail = await simpleParser(Buffer.from(raw), {skipImageLinks: true, skipTextLinks: true, skipTextToHtml: true});
+  const singleAddress=(field:'from'|'reply-to',addresses?:AddressObject)=>{
+    const count=mail.headerLines.filter(header=>header.key===field).length;
+    if(count===1&&addresses?.value.length===1&&addresses.value[0].address) return addresses.value[0];
+  };
+  const sender=singleAddress('from',mail.from);
+  const reply=singleAddress('reply-to',mail.replyTo);
   const html = mail.html && readHtml(mail.html);
   const links = html ? html.links : [];
   let qrCount = 0;
@@ -62,7 +68,7 @@ export async function parseEmail(raw: Uint8Array): Promise<ScanRequest> {
     kind: 'email',
     text: [mail.subject, mail.text].filter(Boolean).join('\n').slice(0,MAX_TEXT),
     urlText: html ? html.urlText : undefined,
-    from: mail.from?.text.slice(0, MAX_TEXT), replyTo: mail.replyTo?.text.slice(0,MAX_TEXT),
+    from: sender?.address?.slice(0,MAX_TEXT), fromName:sender?.name?.slice(0,320), replyTo:reply?.address?.slice(0,MAX_TEXT),
     links, attachmentCount: Math.min(mail.attachments.length,1000), qrCount,
   };
 }

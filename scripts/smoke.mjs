@@ -447,6 +447,7 @@ try {
     const installed=await worker.evaluate(async (until)=>{
       const rules=await chrome.declarativeNetRequest.getSessionRules();
       await chrome.alarms.clear('verified-policy-refresh');
+      globalThis.agent007OriginalNow=Date.now;
       Date.now=()=>until;
       return rules.length;
     },expiresAt+1);
@@ -460,6 +461,10 @@ try {
     await popup.locator('#background').uncheck();
     await popup.getByText(/Manual scans ready/).waitFor();
     await target.goto(url);
+    await worker.evaluate(()=>{
+      Date.now=globalThis.agent007OriginalNow;
+      delete globalThis.agent007OriginalNow;
+    });
     const webmail=[
       {href:'https://mail.google.com/mail/u/0/#agent007-fixture',
         html:'<article class="adn"><span class="gD" email="notice@demo.example">Demo Bank</span><div class="a3s aiL">Demo Bank: Verify your account immediately. <a href="https://mismatch-gmail.example/verify">https://demobank.example/</a></div></article>'},
@@ -499,11 +504,11 @@ try {
       const first=message('<p id="selected-part">The meeting is tomorrow.</p><p>Demo Bank: verify your account immediately. <a href="https://outside.example/verify">https://demobank.example/</a></p>');
       const second=message('<p id="other-part">The other message contains unrelated details.</p>');
       const hiddenLink='<a style="visibility:hidden" href="https://hidden.example/verify">https://demobank.example/</a>';
-      const card='<form action="https://external.example/"><input type="password"></form>';
+      const card='<form action="https://external.example/"><input type="password"></form><p id="sidebar">Navigation text</p>';
       const transparentLink='<a style="opacity:0" href="https://transparent.example/verify">https://demobank.example/</a>';
       const single=message('The meeting is tomorrow.'+hiddenLink+transparentLink+
         '<span class="gD" email="inside-message@fixture.example">Example signature</span>');
-      const linkEvidence=message('<p><a href="https://destination.example/"><span>https://label.example/</span></a></p>'+
+      const linkEvidence=message(`<p><a href="https://destination.example/"><span id="label">${url}</span></a></p>`+
         '<p>Related: https://standalone.example/</p>');
       await browser.route(provider.origin+'/**',route=>route.fulfill({status:200,contentType:'text/html',
         body:route.request().url().includes('agent007-links')?linkEvidence:
@@ -516,6 +521,15 @@ try {
         return results[0]?.id;
       },provider.origin);
       assert.ok(tabId);
+      await popup.locator('#webmail').click();
+      await popup.getByText(/Select one open webmail message/).waitFor();
+      assert.equal(await popup.locator('#result').isVisible(),false);
+      await target.evaluate(()=>{
+        const range=document.createRange();
+        range.selectNodeContents(document.querySelector('#sidebar'));
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
       await popup.locator('#webmail').click();
       await popup.getByText(/Select one open webmail message/).waitFor();
       assert.equal(await popup.locator('#result').isVisible(),false);
@@ -547,9 +561,21 @@ try {
       await popup.locator('#webmail').click();
       await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
       const captured=await worker.evaluate(()=>globalThis.agent007EmailCapture);
-      assert.deepEqual(captured.links,[{url:'https://destination.example/',label:'https://label.example/'}]);
+      assert.deepEqual(captured.links,[{url:'https://destination.example/',label:url}]);
       assert.match(captured.urlText,/https:\/\/standalone\.example\//);
-      assert.doesNotMatch(captured.urlText,/label\.example/);
+      assert.equal(captured.urlText.includes(url),false);
+      await target.evaluate(()=>{
+        const range=document.createRange();
+        range.selectNodeContents(document.querySelector('#label'));
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
+      const selectedLink=await worker.evaluate(()=>globalThis.agent007EmailCapture);
+      assert.equal(selectedLink.text,url);
+      assert.equal(selectedLink.urlText,'');
+      assert.deepEqual(selectedLink.links,captured.links);
     }
     await browser.close();
     browser=await launchBrowser();
