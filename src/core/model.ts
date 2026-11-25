@@ -77,7 +77,7 @@ export async function explainLocally(assessment: Assessment, fetcher: typeof fet
     {role:'system',content:'Choose the strongest one or two evidence IDs and copy the approved action exactly. Include the optional review field with a named detector tool only if its selected findings need clarification.'},
     {role:'user',content:JSON.stringify({...modelPreview(coded),action:coded.action})},
   ];
-  const signal=AbortSignal.timeout(15_000);
+  const signal=AbortSignal.timeout(24_000);
   const ask=async(extra:object)=>{
     const reply=await fetcher('http://127.0.0.1:'+port+'/api/chat',{
       method:'POST',headers:{'content-type':'application/json'},signal,redirect:'error',
