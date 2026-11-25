@@ -95,13 +95,15 @@ async function routingTest(){
     const {privateKey,publicKey}=generateKeyPairSync('ed25519');
     await writeFile(policyFile,JSON.stringify({payload:raw.toString('base64'),
       signature:sign(null,raw,privateKey).toString('base64')}),{mode:0o600});
-    command('nft',['-f','-'],[
+    const fixtureRules=join(scratch,'fixture.nft');
+    await writeFile(fixtureRules,[
       'add table inet pilot_other_firewall',
       'add counter inet pilot_other_firewall fixture_counter',
       'add chain inet pilot_other_firewall output { type filter hook output priority 10; policy accept; }',
       'add rule inet pilot_other_firewall output ip daddr 192.0.2.2 counter name fixture_counter',
       '',
     ].join('\n'));
+    command('nft',['-f',fixtureRules]);
     watcher=spawn(process.execPath,['dist/native/linux-filter.cjs','--watch',policyFile],{
       env:{...process.env,AGENT007_POLICY_KEY:publicKey.export({type:'spki',format:'der'}).toString('base64'),
         AGENT007_NATIVE_STATUS_FILE:statusFile},stdio:['ignore','ignore','pipe'],
