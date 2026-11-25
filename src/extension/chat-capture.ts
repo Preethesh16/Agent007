@@ -47,7 +47,7 @@ export function captureVisibleChat(){
       if(value.length<=remaining){urlText+=(value+'\n').slice(0,remaining);continue;}
       // Reputation checks require a complete URL token.
       let end=remaining;
-      if(/[^\s<>"']/u.test(value[end])) while(end>0&&/[^\s<>"']/u.test(value[end-1])) end--;
+      if(/[^\s<>"]/u.test(value[end])) while(end>0&&/[^\s<>"]/u.test(value[end-1])) end--;
       urlText+=value.slice(0,end);
       break;
     }

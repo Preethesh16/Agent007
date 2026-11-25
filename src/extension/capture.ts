@@ -16,8 +16,8 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
   if(mode==='email'){
     const boundedUrlText=(text:string,max:number)=>{
       let end=Math.min(text.length,max);
-      if(end<text.length&&/[^\s<>"']/u.test(text[end])){
-        while(end>0&&/[^\s<>"']/u.test(text[end-1])) end--;
+      if(end<text.length&&/[^\s<>"]/u.test(text[end])){
+        while(end>0&&/[^\s<>"]/u.test(text[end-1])) end--;
       }
       return text.slice(0,end);
     };

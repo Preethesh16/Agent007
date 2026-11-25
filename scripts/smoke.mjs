@@ -371,6 +371,13 @@ try {
     };
     await popup.locator('#policy-file').setInputFiles({name:'browser-policy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(loadBrowserPolicy(4)))});
     await popup.getByText('Manual scans ready · signed policy loaded.',{exact:true}).waitFor();
+    await popup.locator('#kind').selectOption('sms');
+    await popup.locator('#text').fill('See '+url+'!');
+    await popup.locator('#scan').click();
+    await popup.getByRole('heading',{name:'No clear indicators in available evidence'}).waitFor();
+    await popup.locator('#text').fill('See '+url);
+    await popup.locator('#scan').click();
+    await popup.getByRole('heading',{name:'Verified threat'}).waitFor();
     const nextEnvelope=loadBrowserPolicy(5);
     const competing=await popup.evaluate(async value=>Promise.all([
       chrome.runtime.sendMessage({type:'policy',value}),chrome.runtime.sendMessage({type:'policy',value}),

@@ -257,6 +257,24 @@ test('structured email only checks hrefs and standalone URLs for reputation',asy
   assert.equal((await scan('html',`${markup}<p>${label}</p>`)).verdict,'verified_threat');
   assert.equal((await scan('plain',label)).verdict,'verified_threat');
 });
+test('prose URL checks preserve original path characters and only verify exact destinations',async()=>{
+  const prefix='https://destination.example/verify';
+  for(const suffix of ['.','!',';',')',"'more",'/Ｆile']){
+    const original=prefix+suffix;
+    const changed=suffix==='/Ｆile'?prefix+'/File':prefix;
+    for(const kind of ['sms','email','message'] as const){
+      const lookups:string[]=[];
+      const request={kind,text:'Check this destination '+original};
+      const unmatched=await assess(request,url=>{
+        lookups.push(url);
+        return {state:'observed',match:url===changed};
+      });
+      assert.deepEqual(lookups,[new URL(original).href]);
+      assert.notEqual(unmatched.verdict,'verified_threat');
+      assert.equal((await assess(request,url=>({state:'observed',match:url===new URL(original).href}))).verdict,'verified_threat');
+    }
+  }
+});
 test('Ed25519 snapshots reject tampering and expiry; exact URL rules are constrained', async () => {
   if (!globalThis.crypto) Object.defineProperty(globalThis,'crypto',{value:webcrypto});
   const {privateKey,publicKey} = generateKeyPairSync('ed25519');

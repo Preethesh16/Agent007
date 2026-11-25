@@ -147,10 +147,10 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   if (website) coverage.page = request.pageIncomplete?'unavailable':'observed';
   if (request.sensitiveForm) add('sensitive_form', 'website', 'The visible page contains a sensitive input field.');
 
-  const urlText = request.urlText ?? (request.kind === 'email' ? request.text ?? '' : body);
-  const textUrls = website ? [] : urlText.match(/https?:\/\/[^\s<>"']+/giu) ?? [];
-  const urls = [request.url, ...(request.links ?? []).map(l => l.url), ...(request.formActions ?? []),
-    ...textUrls.map(url => url.replace(/[.,);!?]+$/u, ''))];
+  // Message wording is normalized for heuristics. Exact reputation uses the original URL token.
+  const urlText = request.urlText ?? request.text ?? '';
+  const textUrls = website ? [] : urlText.match(/https?:\/\/[^\s<>"]+/giu) ?? [];
+  const urls = [request.url, ...(request.links ?? []).map(l => l.url), ...(request.formActions ?? []), ...textUrls];
   const targets = new Map<string, NonNullable<ReturnType<typeof parseTarget>>>();
   for (const candidate of urls) {
     if (!candidate) continue;

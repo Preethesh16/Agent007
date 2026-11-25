@@ -8,8 +8,8 @@ export const MAX_MIME = 5 * 1024 * 1024;
 const pngSignature=Buffer.from([137,80,78,71,13,10,26,10]);
 function boundedUrlText(text:string) {
   let end=Math.min(text.length,MAX_TEXT);
-  if(end<text.length&&/[^\s<>"']/u.test(text[end])){
-    while(end>0&&/[^\s<>"']/u.test(text[end-1])) end--;
+  if(end<text.length&&/[^\s<>"]/u.test(text[end])){
+    while(end>0&&/[^\s<>"]/u.test(text[end-1])) end--;
   }
   return text.slice(0,end);
 }
