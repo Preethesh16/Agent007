@@ -33,6 +33,7 @@ const interpretation:Record<string,string> = {
   sms_delivery_lure:'A delivery problem and a destination occur together. Cross-check the order directly.',
   sms_account_lure:'An account restriction and a destination occur together. Cross-check the service directly.',
   sms_payment_lure:'An overdue charge and a destination occur together. Cross-check through the service directly.',
+  sms_family_lure:'A family greeting, contact change and request to switch channels occur together. Verify through an established contact.',
   brand_mismatch:'The destination differs from the configured organization domains.',
   brand_domain_lookalike:'A similarity to an organization domain is supporting evidence.',
   link_label_mismatch:'Displayed link text and the actual destination claim different identities.',
@@ -140,7 +141,7 @@ export async function explainInCloud(endpoint: string, assessment: Assessment, f
 const verdicts = new Set(['verified_threat','suspicious','no_clear_indicators','unable_to_assess']);
 const actions = new Set(['verify_independently','verify_payment','avoid_destination','review_coverage']);
 const sourceKinds = new Set(['email','sms','website','url','message']);
-const reasons = new Set(['verified_url','account_request','payment_request','sms_text_model','sms_delivery_lure','sms_account_lure','sms_payment_lure','app_request','urgency',
+const reasons = new Set(['verified_url','account_request','payment_request','sms_text_model','sms_delivery_lure','sms_account_lure','sms_payment_lure','sms_family_lure','app_request','urgency',
   'claimed_brand','reply_mismatch','attachments','attachment_qr','sensitive_form','brand_domain_lookalike','url_sensitive_route','brand_mismatch','link_label_mismatch','form_destination']);
 
 export function codedAssessment(value: unknown): Assessment | undefined {

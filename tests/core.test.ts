@@ -3,7 +3,7 @@ import { sign, generateKeyPairSync, webcrypto } from 'node:crypto';
 import test from 'node:test';
 import { assess, isScanRequest, parseTarget, type ScanRequest } from '../src/core/scan';
 import { parseEmail } from '../src/core/email';
-import { explainLocally, modelPreview, validateModel } from '../src/core/model';
+import { codedAssessment, explainLocally, modelPreview, validateModel } from '../src/core/model';
 import { exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../src/core/policy';
 
 const fixture = 'https://verify.example/secure?case=1';
@@ -200,6 +200,23 @@ test('SMS lure combinations warn without converting inferred links into verified
   ]) assert.equal((await assess({kind:'sms',text},noMatch)).verdict,'no_clear_indicators',text);
   const verified=await assess({kind:'sms',text:cases[1][0]},()=>({state:'observed',match:true}));
   assert.equal(verified.verdict,'verified_threat');
+});
+
+test('a family contact switch is advisory even when no link is supplied',async()=>{
+  const warning=await assess({kind:'sms',text:'Hi Mum, I have a new number. Message me on WhatsApp.'},
+    ()=>{throw new Error('There is no destination to look up');});
+  assert.equal(warning.verdict,'suspicious');
+  assert.equal(warning.action,'verify_independently');
+  assert.equal(warning.coverage.reputation,'unavailable');
+  assert.ok(codedAssessment(warning)?.evidence.some(item=>item.code==='sms_family_lure'));
+  for(const text of [
+    'Hi Mum, I have a new phone. See you at dinner.',
+    'Hi Dad, can you call me when you get home?',
+    'Hello, our office has a new number. Please save this number.',
+  ]){
+    const benign=await assess({kind:'sms',text},noMatch);
+    assert.equal(benign.verdict,'no_clear_indicators');
+  }
 });
 
 test('local reasoning can review two coded findings in one tool round without leaking their details',async()=>{
