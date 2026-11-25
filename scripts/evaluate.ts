@@ -66,8 +66,10 @@ const p95=(numbers:number[])=>{const sorted=[...numbers].sort((a,b)=>a-b);return
 const groups=(key:(o:Outcome)=>string)=>[...new Set(outcomes.map(key))]
   .map(value=>({name:value,...summarize(outcomes.filter(o=>key(o)===value),o=>warn(o.result))}));
 const surfaces=[...new Set(outcomes.map(o=>o.row.request.kind))];
+const targets={maxLegitimateWarningRate:0.01,minUnlistedRecallLift:0.10};
 const qualityBySurface=surfaces.map(surface=>{
   const group=outcomes.filter(o=>o.row.request.kind===surface);
+  const legitimate=group.filter(o=>o.row.label==='legitimate');
   const unlisted=group.filter(o=>o.row.label==='fraud'&&!o.row.knownUrls?.length);
   const baselineRules={rulesOnly:(o:Outcome)=>warn(o.rules),
     reputationOnly:(o:Outcome)=>o.result.verdict==='verified_threat'};
@@ -77,19 +79,26 @@ const qualityBySurface=surfaces.map(surface=>{
       const losses=unlisted.filter(o=>!warn(o.result)&&predict(o)).length;
       const won=proportion(wins,unlisted.length,2.241402727604947);
       const lost=proportion(losses,unlisted.length,2.241402727604947);
+      const falseWarningCases=legitimate.filter(predict).length;
+      const falseWarningRate=proportion(falseWarningCases,legitimate.length);
       // Use two 97.5% Wilson intervals to bound the paired difference conservatively.
-      return {name,recall:proportion(unlisted.filter(predict).length,unlisted.length),gained:wins,lost:losses,
+      return {name,recall:proportion(unlisted.filter(predict).length,unlisted.length),falseWarningCases,falseWarningRate,
+        gained:wins,lost:losses,
         pairedLift:won&&lost?{value:won.value-lost.value,
           ci95:[won.ci95[0]!-lost.ci95[1]!,won.ci95[1]!-lost.ci95[0]!]}:null};
     });
-  const best=baselines.reduce((a,b)=>(b.recall?.value??0)>(a.recall?.value??0)?b:a);
+  const best=baselines.filter(b=>b.recall&&b.falseWarningRate&&b.falseWarningRate.value<=targets.maxLegitimateWarningRate)
+    .sort((a,b)=>b.recall!.value-a.recall!.value)[0];
   const fused=summarize(group,o=>warn(o.result));
+  const withinFalseWarningTarget=fused.falseWarnings?fused.falseWarnings.value<=targets.maxLegitimateWarningRate:null;
+  const meetsRecallLiftTarget=best?.pairedLift?best.gained-best.lost>=unlisted.length*targets.minUnlistedRecallLift:null;
   return {surface,legitimateCases:fused.falsePositive+fused.trueNegative,falseWarningCases:fused.falsePositive,
     falseWarningRate:fused.falseWarnings,
     unlistedFraudCases:unlisted.length,fusedUnlistedRecall:proportion(unlisted.filter(o=>warn(o.result)).length,unlisted.length),
-    baselines,bestObservedBaseline:best.recall?best.name:null,
-    withinFalseWarningTarget:fused.falseWarnings?fused.falseWarnings.value<=0.01:null,
-    meetsRecallLiftTarget:best.pairedLift?best.gained-best.lost>=unlisted.length/10:null};
+    baselines,bestEligibleBaseline:best?.name??null,
+    withinFalseWarningTarget,meetsRecallLiftTarget,
+    meetsObservedTargets:withinFalseWarningTarget===null||meetsRecallLiftTarget===null
+      ?null:withinFalseWarningTarget&&meetsRecallLiftTarget};
 });
 const reasoning=(group:Outcome[])=>{
   const attempts=group.filter(o=>o.modelMs!==undefined);
@@ -111,8 +120,8 @@ console.log(JSON.stringify({
   concerns:{abstained:outcomes.filter(o=>o.result.verdict==='unable_to_assess').length,p95LocalMs:p95(outcomes.map(o=>o.localMs))},
   cohorts:{surface:groups(o=>o.row.request.kind),language:groups(o=>o.row.language),
     knownAtDecision:groups(o=>o.row.knownUrls?.length?'listed':'unlisted')},
-  quality:{targets:{maxLegitimateWarningRate:0.01,minUnlistedRecallLift:0.10},bySurface:qualityBySurface,
-    note:'Point estimates are descriptive. Intervals treat case records as independent and do not account for selecting the best observed baseline. Release validation needs a fresh representative, campaign-separated holdout.'},
+  quality:{targets,bySurface:qualityBySurface,
+    note:'Point estimates are descriptive. Eligible baselines meet the same observed warning budget. Intervals treat case records as independent and do not account for selecting a baseline on this sample. Release validation needs a fresh representative, campaign-separated holdout.'},
   reasoning:useModel?{...reasoning(outcomes),
     bySurface:surfaces.map(name=>({
       name,...reasoning(outcomes.filter(o=>o.row.request.kind===name)),

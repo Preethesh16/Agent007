@@ -12,7 +12,8 @@ test('the SMS audit reports candidate gains and rejects prediction IDs outside t
     const candidate=join(directory,'candidate.json');
     const rows=[
       {id:'sms-fraud',label:'fraud',request:{kind:'sms',text:'Please check this notice.'}},
-      {id:'sms-ham',label:'legitimate',request:{kind:'sms',text:'See you tomorrow.'}},
+      {id:'sms-ham',label:'legitimate',request:{kind:'sms',
+        text:'Account security alert. Do not call the sender. Use your banking app if concerned.'}},
       {id:'url-fraud',label:'fraud',request:{kind:'url',url:'https://unlisted.example/'}},
     ];
     await writeFile(audit,rows.map(row=>JSON.stringify({...row,campaign:'fixture',language:'und',phase:'holdout'})).join('\n'));
@@ -31,11 +32,17 @@ test('the SMS audit reports candidate gains and rejects prediction IDs outside t
     assert.equal(sms.falseWarningCases,0);
     assert.equal(sms.unlistedFraudCases,1);
     assert.equal(sms.baselines.length,3);
+    assert.equal(sms.bestEligibleBaseline,'rulesOnly');
+    assert.equal(sms.baselines.find((b:{name:string})=>b.name==='smsTextOnly').falseWarningCases,1);
     assert.equal(sms.withinFalseWarningTarget,true);
     assert.equal(sms.meetsRecallLiftTarget,false);
+    assert.equal(sms.meetsObservedTargets,false);
     assert.ok(sms.baselines.every((baseline:{pairedLift:{ci95:number[]}})=>
       baseline.pairedLift.ci95[0]!<0&&baseline.pairedLift.ci95[1]!>0));
     assert.equal(url.withinFalseWarningTarget,null);
+    assert.equal(url.bestEligibleBaseline,null);
+    assert.equal(url.meetsRecallLiftTarget,null);
+    assert.equal(url.meetsObservedTargets,null);
     assert.ok(!result.stdout.includes('Please check'));
     await writeFile(candidate,'["url-fraud"]');
     assert.match(run().stderr,/Invalid SMS candidate predictions/);
