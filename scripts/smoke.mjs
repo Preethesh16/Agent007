@@ -401,6 +401,38 @@ try {
         main.append(benign);
       });
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
+      await worker.evaluate(()=>{
+        const execute=chrome.scripting.executeScript.bind(chrome.scripting);
+        chrome.scripting.executeScript=async details=>{
+          const captures=await execute(details);
+          const chat=captures[0]?.result;
+          if(chat?.source==='whatsapp') globalThis.agent007VisibleChat=chat.messages;
+          return captures;
+        };
+      });
+      await page.locator('#main').evaluate(main=>{
+        const current=main.querySelector('.selectable-text');
+        while(main.children.length>1) main.lastElementChild.remove();
+        current.innerHTML='<div style="overflow:auto;width:450px;height:28px">'
+          +'<div style="height:28px">Visible chat fixture</div>'
+          +'<a href="https://different.example/session">Offscreen link</a></div>'
+          +'<div style="overflow:hidden;width:45px;white-space:nowrap">Seen '
+          +'<span style="padding-left:75px">https://different.example/session</span></div>'
+          +'<div contenteditable>Private chat draft fixture</div>'
+          +'<div style="opacity:0">Please send your bank OTP immediately</div>';
+      });
+      const visibleChat=await worker.evaluate(async()=>{
+        for(let i=0;i<70;i++){
+          const messages=globalThis.agent007VisibleChat;
+          if(messages?.some(message=>message.text.includes('Visible chat fixture'))) return messages;
+          await new Promise(done=>setTimeout(done,100));
+        }
+        throw new Error('The visible chat fixture was not captured.');
+      });
+      assert.doesNotMatch(JSON.stringify(visibleChat),/different\.example|Offscreen link|Private chat draft|bank OTP/);
+      await pet.locator('#notice').waitFor({state:'hidden',timeout:8000});
+      await page.locator('.selectable-text div').first().evaluate(scroll=>{scroll.scrollTop=scroll.scrollHeight;});
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:8000});
       const messages='https://messages.google.com/web/conversations/fixture';
       await browser.route('https://messages.google.com/**',route=>route.fulfill({contentType:'text/html',body:
         '<mws-message-wrapper><mws-message-part><div class="text-msg">'
