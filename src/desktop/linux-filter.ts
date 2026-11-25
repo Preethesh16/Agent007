@@ -17,7 +17,10 @@ const live = mode === '--watch' || mode === '--pause';
 const nft = existsSync('/usr/sbin/nft') ? '/usr/sbin/nft' : '/usr/bin/nft';
 const command = (args: string[]) => {
   const result = spawnSync(nft,args,{encoding:'utf8',timeout:3000,env:{PATH:'/usr/bin:/bin'}});
-  if (result.status !== 0) throw new Error('nftables command failed: '+(result.stderr?.split('\n')[0] || result.error?.message || result.status));
+  if (result.status !== 0) {
+    const reason=result.stderr?.split('\n')[0] || result.error?.message || result.signal || result.status;
+    throw new Error('nftables command failed: '+reason);
+  }
   return result.stdout;
 };
 const run = (rules: string) => {

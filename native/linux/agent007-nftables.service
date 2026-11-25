@@ -9,6 +9,7 @@ ExecStartPre=/usr/bin/test -s /etc/agent007/policy.json
 ExecStart=/usr/bin/node /opt/agent007/native/linux-filter.cjs --watch /etc/agent007/policy.json
 Restart=on-failure
 RestartSec=5s
+KillMode=mixed
 TimeoutStopSec=12s
 RuntimeDirectory=agent007
 RuntimeDirectoryMode=0755
