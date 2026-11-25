@@ -11,6 +11,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   let connected=false;
   let timer:ReturnType<typeof setInterval>|undefined;
   let busy=false;
+  let chatTab:{id:number;windowId:number}|undefined;
   let lastDocument='';
   let lastUrl='';
   let lastPolicy='';
@@ -20,6 +21,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   const noticePriority={verified_threat:3,suspicious:2,no_clear_indicators:1,unable_to_assess:1};
   const resetChat=()=>{
     chatGeneration++;
+    chatTab=undefined;
     lastDocument='';lastUrl='';lastPolicy='';lastNotice='';scans.clear();
   };
   const clearChat=()=>{
@@ -49,16 +51,20 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
     busy=true;
     const generation=chatGeneration;
     const current=()=>port===link&&connected&&generation===chatGeneration;
-    const clearIfCurrent=()=>{if(current()&&lastDocument) clearChat();};
+    const clearIfCurrent=()=>{if(current()&&chatTab) clearChat();};
     try {
       const {chatWatch,experimentalAdvisories}=await chrome.storage.local.get(['chatWatch','experimentalAdvisories']);
       if(chatWatch!==true||!await chrome.permissions.contains({origins:chatOrigins})){clearIfCurrent();return;}
       const tab=await active();
       const parsed=tab?.url&&parseTarget(tab.url);
-      if(tab?.id===undefined||!parsed||!chatHost(parsed.hostname)){clearIfCurrent();return;}
+      if(tab?.id===undefined||!tab.url||tab.status==='loading'||!parsed||!chatHost(parsed.hostname)){
+        clearIfCurrent();return;
+      }
+      if(!current()) return;
+      chatTab={id:tab.id,windowId:tab.windowId};
       const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:captureVisibleChat});
       const snapshot=execution?.result;
-      if(!snapshot){clearIfCurrent();return;}
+      if(!execution?.documentId||!snapshot||snapshot.url!==tab.url){clearIfCurrent();return;}
       const scope=await chatPolicy();
       const visible=await Promise.all(snapshot.messages.map(async message=>{
         const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(message)));
@@ -82,6 +88,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
       const key=best?JSON.stringify([lastDocument,lastUrl,lastPolicy,best.digest]):'';
       if(key===lastNotice||!(await chrome.storage.local.get('chatWatch')).chatWatch
         ||!await chrome.permissions.contains({origins:chatOrigins})) return;
+      if(!await matchesPage(tab.id,tab.url,execution.documentId)){clearIfCurrent();return;}
       const currentTab=await active();
       if(currentTab?.id!==tab.id||currentTab.url!==tab.url||(await chatPolicy()).scope!==scope.scope||!current()) return;
       link.postMessage({type:'notice',report:best?companionNotice(best.assessment,snapshot.source):null});
@@ -137,6 +144,13 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
     if(desktopCompanion===true&&await chrome.permissions.contains({permissions:['nativeMessaging']})) connect();
   }
   chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name==='agent007-companion') void restore().catch(()=>{});});
+  chrome.tabs.onUpdated.addListener((id,change)=>{
+    if(id===chatTab?.id&&(change.status==='loading'||change.url!==undefined)) clearChat();
+  });
+  chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
+    if(windowId===chatTab?.windowId&&tabId!==chatTab.id) clearChat();
+  });
+  chrome.tabs.onRemoved.addListener(id=>{if(id===chatTab?.id) clearChat();});
   chrome.permissions.onRemoved.addListener(change=>{
     if(change.permissions?.includes('nativeMessaging')) disconnect();
     if(change.origins?.length) void chrome.permissions.contains({origins:chatOrigins})

@@ -128,5 +128,5 @@ export function captureVisibleChat(){
     if((text||observed.length||urlText)&&!messages.some(item=>item.text===text&&item.urlText===urlText
       &&JSON.stringify(item.links)===JSON.stringify(observed))) messages.push({text,urlText,links:observed});
   }
-  return {source:whatsapp?'whatsapp' as const:'messages' as const,messages};
+  return {source:whatsapp?'whatsapp' as const:'messages' as const,url:location.href,messages};
 }

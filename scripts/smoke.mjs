@@ -327,9 +327,11 @@ try {
       await popup.bringToFront();
       await popup.locator('#chat-watch').check();
       const chat='https://web.whatsapp.com/';
+      let replaceChatOnReload=false;
       await browser.route(chat+'**',route=>route.fulfill({contentType:'text/html',body:
         '<main id="main"><article data-pre-plain-text="private sender metadata"><div class="selectable-text">'
-        +(route.request().url().endsWith('/standalone')?'See https://different.example/session for details.'
+        +(replaceChatOnReload?'See https://replacement-chat.example/details.'
+          :route.request().url().endsWith('/standalone')?'See https://different.example/session for details.'
           :'<a href="https://different.example/session"><span>https://demobank.example/login</span></a>')
         +'</div></article></main>'}));
       await page.goto(chat);
@@ -406,7 +408,13 @@ try {
         chrome.scripting.executeScript=async details=>{
           const captures=await execute(details);
           const chat=captures[0]?.result;
-          if(chat?.source==='whatsapp') globalThis.agent007VisibleChat=chat.messages;
+          if(chat?.source==='whatsapp'){
+            globalThis.agent007VisibleChat=chat.messages;
+            if(globalThis.agent007HoldNextChat&&chat.messages.some(message=>message.urlText.includes('https://different.example/session'))){
+              globalThis.agent007HoldNextChat=false;
+              await new Promise(done=>{globalThis.agent007ReleaseChat=done;});
+            }
+          }
           return captures;
         };
       });
@@ -433,6 +441,32 @@ try {
       await pet.locator('#notice').waitFor({state:'hidden',timeout:8000});
       await page.locator('.selectable-text div').first().evaluate(scroll=>{scroll.scrollTop=scroll.scrollHeight;});
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:8000});
+      await page.locator('.selectable-text').evaluate(message=>{
+        message.textContent='See https://benign-chat.example/details.';
+      });
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*No clear indicators/}).waitFor({timeout:8000});
+      await pet.locator('#notice').evaluate(notice=>{
+        window.agent007ObservedNotices=[];
+        new MutationObserver(()=>window.agent007ObservedNotices.push(notice.textContent)).observe(notice,{childList:true});
+      });
+      await worker.evaluate(()=>{globalThis.agent007HoldNextChat=true;});
+      await page.locator('.selectable-text').evaluate(message=>{
+        message.textContent='See https://different.example/session for details.';
+      });
+      try {
+        await worker.evaluate(async()=>{
+          for(let i=0;i<70;i++){
+            if(globalThis.agent007ReleaseChat) return;
+            await new Promise(done=>setTimeout(done,100));
+          }
+          throw new Error('The old chat capture was not held.');
+        });
+        replaceChatOnReload=true;
+        await page.reload();
+        await pet.locator('#notice').waitFor({state:'hidden',timeout:5000});
+      } finally {await worker.evaluate(()=>globalThis.agent007ReleaseChat?.());}
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*No clear indicators/}).waitFor({timeout:8000});
+      assert.equal(await pet.evaluate(()=>window.agent007ObservedNotices.some(text=>text.includes('Verified threat'))),false);
       const messages='https://messages.google.com/web/conversations/fixture';
       await browser.route('https://messages.google.com/**',route=>route.fulfill({contentType:'text/html',body:
         '<mws-message-wrapper><mws-message-part><div class="text-msg">'
