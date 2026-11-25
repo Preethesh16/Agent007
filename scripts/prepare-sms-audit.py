@@ -4,12 +4,14 @@ import csv
 import hashlib
 import json
 import os
+import re
 import unicodedata
 import zipfile
 from pathlib import Path
 
 SCAM_COHORTS = {"banking", "delivery", "government", "telecom", "wrong number", "hey mum/dad"}
 LANGUAGES = {"English": "en", "Hindi": "hi", "Kannada": "kn", "Spanish": "es", "Dutch": "nl", "French": "fr", "German": "de"}
+DESTINATION_PLACEHOLDER = re.compile(r"<\s*(?:url|link)\s*>|\[\s*(?:url|link)\s*\]", re.IGNORECASE)
 
 
 def rows(uci_archive, imc_csv):
@@ -43,6 +45,8 @@ def main():
             seen.add(digest)
             row = {"id": f"audit-{len(seen)}", "campaign": cohort, "language": language,
                    "phase": "holdout", "label": label, "request": {"kind": "sms", "text": original}}
+            if cohort.startswith("imc-") and DESTINATION_PLACEHOLDER.search(original):
+                row["destinationRedacted"] = True
             output.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 

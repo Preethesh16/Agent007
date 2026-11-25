@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { assess,isScanRequest,type Assessment,type ScanRequest } from '../src/core/scan';
 import { explainLocally } from '../src/core/model';
 type InputRow={id:string;campaign:string;language:string;phase:'development'|'holdout';label:'legitimate'|'fraud';
-  knownUrls?:string[]; request:ScanRequest};
+  knownUrls?:string[]; destinationRedacted?:boolean; request:ScanRequest};
 type Outcome={row:InputRow;result:Assessment;rules:Assessment;localMs:number;modelMs?:number;modelUsed:boolean};
 
 const args=process.argv.slice(2);
@@ -20,6 +20,7 @@ const phases=new Map<string,InputRow['phase']>();
 for(const row of rows){
   if(!row.id||ids.has(row.id)||!row.campaign||!row.language||!['development','holdout'].includes(row.phase)
     ||!['legitimate','fraud'].includes(row.label)||!isScanRequest(row.request)
+    ||row.destinationRedacted!==undefined&&(typeof row.destinationRedacted!=='boolean'||row.request.kind!=='sms')
     ||row.knownUrls!==undefined&&(!Array.isArray(row.knownUrls)||row.knownUrls.some(u=>typeof u!=='string'))){
     throw new Error('Invalid or duplicate evaluation row.');
   }
@@ -70,7 +71,7 @@ const targets={maxLegitimateWarningRate:0.01,minUnlistedRecallLift:0.10};
 const qualityBySurface=surfaces.map(surface=>{
   const group=outcomes.filter(o=>o.row.request.kind===surface);
   const legitimate=group.filter(o=>o.row.label==='legitimate');
-  const unlisted=group.filter(o=>o.row.label==='fraud'&&!o.row.knownUrls?.length);
+  const unlisted=group.filter(o=>o.row.label==='fraud'&&!o.row.knownUrls?.length&&!o.row.destinationRedacted);
   const baselineRules={rulesOnly:(o:Outcome)=>warn(o.rules),
     reputationOnly:(o:Outcome)=>o.result.verdict==='verified_threat'};
   const baselines=Object.entries(surface==='sms'?{...baselineRules,smsTextOnly:textWarn}:baselineRules)
@@ -119,9 +120,13 @@ console.log(JSON.stringify({
   },
   concerns:{abstained:outcomes.filter(o=>o.result.verdict==='unable_to_assess').length,p95LocalMs:p95(outcomes.map(o=>o.localMs))},
   cohorts:{surface:groups(o=>o.row.request.kind),language:groups(o=>o.row.language),
-    knownAtDecision:groups(o=>o.row.knownUrls?.length?'listed':'unlisted')},
+    knownAtDecision:groups(o=>o.row.destinationRedacted?'destination redacted':o.row.knownUrls?.length?'listed':'unlisted'),
+    smsByDestinationRedaction:[
+      {name:'source-marked redaction',...summarize(outcomes.filter(o=>o.row.request.kind==='sms'&&o.row.destinationRedacted===true),o=>warn(o.result))},
+      {name:'no redaction marker recorded',...summarize(outcomes.filter(o=>o.row.request.kind==='sms'&&o.row.destinationRedacted!==true),o=>warn(o.result))},
+    ]},
   quality:{targets,bySurface:qualityBySurface,
-    note:'Point estimates are descriptive. Eligible baselines meet the same observed warning budget. Intervals treat case records as independent and do not account for selecting a baseline on this sample. Release validation needs a fresh representative, campaign-separated holdout.'},
+    note:'Point estimates are descriptive. Eligible baselines meet the same observed warning budget. Source-marked redacted destinations are excluded from the unlisted recall comparison. Intervals treat case records as independent and do not account for selecting a baseline on this sample. Release validation needs a fresh representative, campaign-separated holdout.'},
   reasoning:useModel?{...reasoning(outcomes),
     bySurface:surfaces.map(name=>({
       name,...reasoning(outcomes.filter(o=>o.row.request.kind===name)),
