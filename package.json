@@ -15,6 +15,7 @@
     "train:sms": "tsx scripts/train-sms.ts",
     "evaluate": "tsx scripts/evaluate.ts",
     "package:desktop": "node scripts/package-desktop.mjs",
+    "package:linux-pilot": "node scripts/package-linux-pilot.mjs",
     "sign:policy": "tsx scripts/sign-policy.ts"
   },
   "dependencies": {

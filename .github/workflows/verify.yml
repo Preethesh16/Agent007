@@ -76,8 +76,13 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: sudo apt-get install -y --no-install-recommends nftables wireguard-tools openbox x11-utils tesseract-ocr tesseract-ocr-eng
-      - run: npm run package:desktop
-      - name: Verify the packaged desktop, browser and selected-window OCR
+      - name: Build the signed Linux pilot
+        run: |
+          npm run package:linux-pilot
+          archive=$(find dist/pilot -name 'Agent007-linux-x64-*.tar.zst' -print -quit)
+          test -f "$archive"
+          echo "AGENT007_PILOT_ARCHIVE=$PWD/$archive" >> "$GITHUB_ENV"
+      - name: Verify the packaged desktop, browser, OCR and signed archive
         run: |
           export AGENT007_PACKAGED_EXECUTABLE="$PWD/dist/packaged/Agent007-linux-x64/Agent007"
           export AGENT007_TEST_WINDOW_OCR=1
@@ -91,6 +96,7 @@ jobs:
             done
             xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
             npm run smoke
+            node scripts/pilot-bundle-smoke.mjs "$AGENT007_PILOT_ARCHIVE"
           '
       - name: Verify the Linux service definition
         run: |
