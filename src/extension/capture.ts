@@ -29,13 +29,10 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
   };
   if(mode==='email'){
     const selected = getSelection();
-    const selectedText = selected?.toString();
-    const selection = cap(selectedText);
+    const tokenChar=(char:string|undefined)=>char!==undefined&&/[^\s<>"]/u.test(char);
     const boundedUrlText=(text:string,max:number,unfinished=false)=>{
       let end=Math.min(text.length,max);
-      if(unfinished||end<text.length&&/[^\s<>"]/u.test(text[end])){
-        while(end>0&&/[^\s<>"]/u.test(text[end-1])) end--;
-      }
+      if(unfinished||tokenChar(text[end])) while(end>0&&tokenChar(text[end-1])) end--;
       return text.slice(0,end);
     };
     const gmail=location.hostname===hosts.gmail;
@@ -54,43 +51,61 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
       let urlText='';
       const nodes=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
       const textBlock=textBlocks(root);
-      const boundary=()=>{if(urlText&&!/\s$/u.test(urlText)) urlText+='\n';};
+      let before:string|undefined, after:string|undefined;
+      const boundary=(position:number)=>{
+        if(position>0) after=' ';
+        else if(position<0||!urlText) before=' ';
+        else if(!/\s$/u.test(urlText)) urlText+='\n';
+      };
       let previousBlock:Element|undefined;
       let visited=0;
-      for(let node=nodes.nextNode();node;node=nodes.nextNode()){
+      let unfinished=false;
+      for(let node=nodes.nextNode();node&&after===undefined;node=nodes.nextNode()){
         if(++visited>4096){
           // An unvisited adjacent node could continue the last URL token.
-          urlText=boundedUrlText(urlText,urlText.length,true);
+          unfinished=true;
           destinationsIncomplete=true;
           break;
         }
-        if(range&&!range.intersectsNode(node)) continue;
+        const position=range?.comparePoint(node,0)??0;
         if(node instanceof Element){
-          if(node.matches('br,a[href]')&&visible(node)) boundary();
+          if(node.matches('a[href]')&&visible(node)||node.matches('br')&&node.getClientRects().length) boundary(position);
           continue;
         }
         const parent=node.parentElement;
-        if(!parent||parent.closest('a[href],script,style,template,noscript')||!visible(parent)) continue;
+        if(!(node instanceof Text)||!node.length||!parent
+          ||parent.closest('a[href],script,style,template,noscript')||!visible(parent)) continue;
         const block=textBlock(parent);
-        if(previousBlock&&previousBlock!==block) boundary();
+        if(previousBlock&&previousBlock!==block) boundary(position);
         previousBlock=block;
+        if(after!==undefined) break;
+        if(range&&!range.intersectsNode(node)){
+          if(position<0) before=node.substringData(node.length-1,1);
+          else after=node.substringData(0,1);
+          continue;
+        }
         const start=node===range?.startContainer?range.startOffset:0;
-        const end=node===range?.endContainer?range.endOffset:undefined;
-        const fragment=(node.nodeValue??'').slice(start,end);
-        urlText+=fragment.slice(0,16_385-urlText.length);
+        const end=node===range?.endContainer?range.endOffset:node.length;
+        if(start>0) before=node.substringData(start-1,1);
+        urlText+=node.substringData(start,Math.min(end-start,16_385-urlText.length));
+        if(end<node.length) after=node.substringData(end,1);
         if(urlText.length>16_384){destinationsIncomplete=true;break;}
       }
-      return {links,urlText:boundedUrlText(urlText,16_384),destinationsIncomplete};
+      const clippedStart=tokenChar(before)&&tokenChar(urlText[0]);
+      const clippedEnd=urlText.length<=16_384&&tokenChar(after)&&tokenChar(urlText.at(-1));
+      urlText=boundedUrlText(urlText,16_384,unfinished||clippedEnd);
+      if(clippedStart) urlText=urlText.replace(/^[^\s<>"]+/u,'');
+      return {links,urlText,destinationsIncomplete:destinationsIncomplete||clippedStart||clippedEnd};
     };
-    if(selection&&selected){
+    if(selected&&!selected.isCollapsed){
       const anchor=displayed.find(body=>body.contains(selected.anchorNode));
       const focus=displayed.find(body=>body.contains(selected.focusNode));
-      if(selected.rangeCount!==1||anchor!==focus||displayed.length&&!anchor) return;
+      if(selected.rangeCount!==1||!anchor||anchor!==focus) return;
       const range=selected.getRangeAt(0);
       if(displayed.some(body=>body!==anchor&&range.intersectsNode(body))) return;
-      if(anchor) return {kind:'email',text:selection,...destinations(anchor,range)};
-      const text=selectedText!.trim();
-      return {kind:'email',text:selection,destinationsIncomplete:text.length>16_384,urlText:boundedUrlText(text,16_384)};
+      const selection=cap(selected.toString());
+      if(selection) return {kind:'email',text:selection,...destinations(anchor,range)};
+      return;
     }
     if(displayed.length!==1) return;
     const root=displayed[0];

@@ -53,7 +53,7 @@ When a webmail layout is recognized, **Scan this email** scopes highlighted link
 
 When the sender name claims a configured organization and the mailbox domain disagrees, Agent007 can use that discrepancy alongside a sensitive request as an advisory reason. This check uses the sender fields available in an original email or a recognized webmail header. [Gmail guidance on forged sender names](https://support.google.com/mail/answer/50200)
 
-For plain URLs displayed inside a webmail message, adjacent inline text is checked together. Separate paragraphs and line breaks remain destination boundaries. Clickable links continue to use their actual destinations.
+For plain URLs displayed inside a webmail message, adjacent inline text is checked together. Separate paragraphs and rendered line breaks remain destination boundaries. Highlight the entire plain-text URL to include it in an exact destination check. Clickable links use their actual destinations.
 
 For an original email with HTML and plain-text alternatives, Agent007 reads wording and destinations from the HTML alternative together. The HTML is parsed locally without loading remote content. A message supplied only as plain text is scanned as text. When webmail or original-email intake reaches its destination limits, the coverage panel reports incomplete destination checks.
 

@@ -782,6 +782,7 @@ try {
         '<a href="https://omitted.example/notice">Another notice</a>');
       const splitLong=message(`<p><span>${url}</span><b>/different</b><br>More details</p>`);
       const splitExact=message(`<p><span>${url.slice(0,-3)}</span><strong>${url.slice(-3)}</strong></p><p>More details</p>`);
+      const partialStart=message(`<p>prefix${url}</p>`);
       const impersonatingSender='<article class="adn"><span class="gD" email="alerts@outside.example">Demo Bank Support</span>'
         +'<div class="a3s aiL">Please reply with your OTP.</div></article>';
       await browser.route(provider.origin+'/**',route=>route.fulfill({status:200,contentType:'text/html',
@@ -789,6 +790,8 @@ try {
           route.request().url().includes('agent007-clipped')?clippedEvidence:
           route.request().url().includes('agent007-split-long')?splitLong:
           route.request().url().includes('agent007-split-exact')?splitExact:
+          route.request().url().includes('agent007-partial-start')?partialStart:
+          route.request().url().includes('agent007-inbox')?card:
           route.request().url().includes('agent007-sender-name')?impersonatingSender:
           route.request().url().includes('agent007-single')?single:first+second+card}));
       await target.goto(provider.origin+'/agent007-thread');
@@ -863,10 +866,40 @@ try {
       await popup.locator('#webmail').click();
       await popup.getByRole('heading',{name:'No clear indicators in available evidence'}).waitFor();
       assert.equal(await worker.evaluate(()=>globalThis.agent007EmailCapture.urlText),url+'/different\nMore details');
+      await target.locator('article p > span').evaluate(span=>getSelection().selectAllChildren(span));
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:'No clear indicators in available evidence'}).waitFor();
+      const clippedTail=await worker.evaluate(()=>globalThis.agent007EmailCapture);
+      assert.equal(clippedTail.text,url);
+      assert.equal(clippedTail.urlText,'');
+      assert.equal(clippedTail.destinationsIncomplete,true);
+      await target.goto(provider.origin+'/agent007-partial-start');
+      await target.locator('article p').evaluate(p=>{
+        const range=document.createRange();
+        range.setStart(p.firstChild,'prefix'.length);
+        range.setEnd(p.firstChild,p.firstChild.length);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:'No clear indicators in available evidence'}).waitFor();
+      const clippedHead=await worker.evaluate(()=>globalThis.agent007EmailCapture);
+      assert.equal(clippedHead.text,url);
+      assert.equal(clippedHead.urlText,'');
+      assert.equal(clippedHead.destinationsIncomplete,true);
       await target.goto(provider.origin+'/agent007-split-exact');
       await popup.locator('#webmail').click();
       await popup.getByRole('heading',{name:'Verified threat'}).waitFor();
       assert.equal(await worker.evaluate(()=>globalThis.agent007EmailCapture.urlText),url+'\nMore details');
+      await target.locator('article p').first().evaluate(p=>getSelection().selectAllChildren(p));
+      await popup.locator('#webmail').click();
+      await popup.getByRole('heading',{name:'Verified threat'}).waitFor();
+      assert.equal(await worker.evaluate(()=>globalThis.agent007EmailCapture.urlText),url);
+      await target.goto(provider.origin+'/agent007-inbox');
+      await target.locator('#sidebar').evaluate(p=>getSelection().selectAllChildren(p));
+      await popup.locator('#webmail').click();
+      await popup.getByText(/Select one open webmail message/).waitFor();
+      assert.equal(await popup.locator('#result').isVisible(),false);
       if(gmail){
         await target.goto(provider.origin+'/agent007-sender-name');
         await popup.locator('#webmail').click();
