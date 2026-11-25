@@ -7,6 +7,7 @@ const api = (window as unknown as {agent007:{
   scan:(request:ScanRequest,model:boolean)=>Promise<ScanReply>;
   explainLocal:(code:string)=>Promise<Assessment['model']>;
   explainCloud:(code:string)=>Promise<Assessment['model']>;
+  dismissCloud:(code:string)=>Promise<void>;
   paste:()=>Promise<string>; email:(model:boolean)=>Promise<ScanReply|null>;
   osProtectionStatus:()=>Promise<DesktopNativeState>;
   policyStatus:()=>Promise<boolean>;
@@ -50,20 +51,31 @@ function showScan(reply:ScanReply,generation:number,surface:Kind) {
   const note=document.createElement('p'); note.textContent='Send these coded findings once to '+destination+'.';
   const preview=document.createElement('pre'); preview.textContent=JSON.stringify(payload,null,2);
   const button=document.createElement('button'); button.type='button'; button.textContent='Send once and explain';
+  const decline=document.createElement('button');
+  decline.type='button'; decline.className='secondary'; decline.textContent='Keep local result';
   const status=document.createElement('p'); status.className='hint';
-  button.addEventListener('click',()=>void task(button,async()=>{
+  status.setAttribute('role','status');
+  decline.addEventListener('click',()=>{
+    cloudPanel.hidden=true;
+    void api.dismissCloud(code).catch(()=>{});
+  });
+  button.addEventListener('click',async()=>{
     button.disabled=true;
+    decline.disabled=true;
+    status.textContent='Requesting cloud explanation…';
     const model=await api.explainCloud(code).catch(()=>undefined);
     if(generation!==scanGeneration) return;
     if(!model) {
       status.textContent='Cloud explanation unavailable. Showing the existing findings.';
+      decline.disabled=false;
       return;
     }
     cloudApplied=true;
     render({...reply.assessment,model});
     cloudPanel.hidden=true;
-  }));
-  details.append(title,note,preview,button,status);
+  });
+  const actions=document.createElement('div'); actions.className='actions'; actions.append(button,decline);
+  details.append(title,note,preview,actions,status);
   cloudPanel.append(details);
   cloudPanel.hidden=false;
 }

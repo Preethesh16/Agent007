@@ -75,7 +75,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: sudo apt-get install -y --no-install-recommends nftables wireguard-tools openbox x11-utils tesseract-ocr tesseract-ocr-eng
+      - run: sudo apt-get install -y --no-install-recommends nftables wireguard-tools openbox x11-utils tesseract-ocr tesseract-ocr-eng openssl
       - name: Build the signed Linux pilot
         run: |
           npm run package:linux-pilot
@@ -96,6 +96,7 @@ jobs:
             done
             xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
             npm run smoke
+            node scripts/cloud-smoke.mjs "$AGENT007_PACKAGED_EXECUTABLE"
             node scripts/pilot-bundle-smoke.mjs "$AGENT007_PILOT_ARCHIVE"
             node scripts/benchmark-pilot.mjs "$AGENT007_PILOT_ARCHIVE" 3
             node scripts/benchmark-idle.mjs "$AGENT007_PILOT_ARCHIVE" 2

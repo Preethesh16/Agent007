@@ -46,7 +46,13 @@ const policyLookup = async (url:string) => {
 };
 type ExplanationTarget = 'local'|'cloud';
 const explanationTickets=new Map<string,{target:ExplanationTarget;result:Assessment;expiresAt:number}>();
-function offerExplanation(result:Assessment,useModel:boolean) {
+let explanationGeneration=0;
+function beginExplanationScan() {
+  explanationTickets.clear();
+  return ++explanationGeneration;
+}
+function offerExplanation(result:Assessment,useModel:boolean,generation:number) {
+  if(generation!==explanationGeneration) return {assessment:result};
   const now=Date.now();
   for(const [code,ticket] of explanationTickets) if(ticket.expiresAt<=now) explanationTickets.delete(code);
   const issue=(target:ExplanationTarget)=>{
@@ -205,18 +211,20 @@ ipcMain.handle('companion-window-frame',async(event,pixels:unknown)=>{
 ipcMain.handle('companion-window-stop',event=>{companionSender(event);stopWindowCapture();});
 ipcMain.handle('scan', (event, request: unknown, model: unknown) => {
   sender(event);
-  return allowedScan(request).then(assessment=>offerExplanation(assessment,model===true));
+  const generation=beginExplanationScan();
+  return allowedScan(request).then(assessment=>offerExplanation(assessment,model===true,generation));
 });
 ipcMain.handle('paste', async event => { sender(event); return (await clipboard.readText()).slice(0,MAX_TEXT); });
 ipcMain.handle('email', async (event, useModel: unknown) => {
   sender(event);
+  const generation=beginExplanationScan();
   const result = await dialog.showOpenDialog(window!, {
     properties:['openFile'], filters:[{name:'Original email', extensions:['eml']}],
   });
   if (result.canceled) return null;
   const file = result.filePaths[0];
   if (!file.toLowerCase().endsWith('.eml') || (await stat(file)).size > MAX_MIME) throw new Error('Choose an original .eml under 5 MiB.');
-  return offerExplanation(await allowedScan(await parseEmail(await readFile(file))),useModel===true);
+  return offerExplanation(await allowedScan(await parseEmail(await readFile(file))),useModel===true,generation);
 });
 ipcMain.handle('local-explain',(event,code:unknown)=>{
   sender(event);
@@ -227,6 +235,10 @@ ipcMain.handle('cloud-explain',(event,code:unknown)=>{
   sender(event);
   const assessment=takeExplanation(code,'cloud');
   return endpoint?explainInCloud(endpoint,assessment).catch(()=>undefined):undefined;
+});
+ipcMain.handle('dismiss-cloud',(event,code:unknown)=>{
+  sender(event);
+  if(typeof code==='string'&&explanationTickets.get(code)?.target==='cloud') explanationTickets.delete(code);
 });
 ipcMain.handle('feedback-counts',async event=>{
   sender(event);
@@ -278,6 +290,7 @@ ipcMain.handle('load-policy', async event => {
 });
 ipcMain.handle('check-open', async (event, value: unknown) => {
   sender(event);
+  beginExplanationScan();
   openTicket = undefined;
   const generation = ++openGeneration;
   const url = typeof value === 'string' ? parseTarget(value) : undefined;

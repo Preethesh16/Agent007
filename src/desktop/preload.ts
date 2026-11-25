@@ -3,6 +3,7 @@ contextBridge.exposeInMainWorld('agent007', {
   scan: (request: unknown, useModel: boolean) => ipcRenderer.invoke('scan',request,useModel),
   explainLocal: (code: string) => ipcRenderer.invoke('local-explain',code),
   explainCloud: (code: string) => ipcRenderer.invoke('cloud-explain',code),
+  dismissCloud: (code: string) => ipcRenderer.invoke('dismiss-cloud',code),
   paste: () => ipcRenderer.invoke('paste'),
   email: (useModel: boolean) => ipcRenderer.invoke('email',useModel),
   osProtectionStatus: () => ipcRenderer.invoke('os-protection-status'),
