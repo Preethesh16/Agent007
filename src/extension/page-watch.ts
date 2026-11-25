@@ -8,7 +8,7 @@ export async function watchPageForms(expectedUrl:string) {
   const {enabled}=await chrome.storage.local.get('enabled');
   if(!enabled||scope.agent007PageWatch||location.href!==expectedUrl) return;
 
-  const relevant='form,input[type="password" i],input[autocomplete],button[formaction],input[formaction]';
+  const relevant='form,input[type="password" i],input[autocomplete],button[formaction],input[formaction],button[formmethod],input[formmethod]';
   const containsForm=(node:Node)=>node instanceof Element&&(node.matches(relevant)||!!node.querySelector(relevant));
   let timer:number|undefined;
   let expiryTimer:number|undefined;
@@ -22,7 +22,7 @@ export async function watchPageForms(expectedUrl:string) {
   };
   const observer=new MutationObserver(records=>{
     if(records.some(record=>record.type==='attributes'
-      ? containsForm(record.target)||['type','autocomplete','formaction'].includes(record.attributeName??'')
+      ? containsForm(record.target)||['type','autocomplete','formaction','formmethod'].includes(record.attributeName??'')
       : [...record.addedNodes,...record.removedNodes].some(containsForm))) schedule();
   });
   function settings(changes:Record<string,chrome.storage.StorageChange>,area:string){
@@ -50,7 +50,7 @@ export async function watchPageForms(expectedUrl:string) {
   }
   scope.agent007PageWatch={setDeadline};
   observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,
-    attributeFilter:['action','formaction','form','type','autocomplete','disabled','hidden','class','style']});
+    attributeFilter:['action','formaction','method','formmethod','form','type','autocomplete','disabled','hidden','class','style']});
   window.addEventListener('pagehide',stop,{once:true});
   chrome.storage.onChanged.addListener(settings);
   schedule();

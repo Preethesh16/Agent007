@@ -145,6 +145,8 @@ An open form also rechecks when any of its current signed matches expires. Its v
 
 The website scanner recognizes payment and credential autofill tokens inside grouped fields. The card marks page evidence unavailable if a visible embedded frame or a form or text limit leaves part of the page unchecked. The checker only uses complete URLs for exact reputation matching. [HTML form and autofill rules](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html)
 
+Dialog-only submissions do not contribute a network destination. If a submit button overrides the dialog method with a network method, Agent007 checks the action for that button. [HTML form submission methods](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-attributes)
+
 The [weighted URL audit](research/url-weighted-audit.md) compares separately fitted Kaggle PhiUSIIL and PhreshPhish models on domain-separated and external samples. The fitted candidate is available for research comparisons.
 
 ### Desktop bundle

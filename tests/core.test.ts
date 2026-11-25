@@ -106,6 +106,24 @@ test('website projection recognizes grouped autofill tokens and reports incomple
   assert.equal(result.verdict,'suspicious');
   await assess(projectWebsite(url+'?q='+'x'.repeat(4096),'<form><input type=password></form>'),()=>assert.fail('No complete URL was captured'));
 });
+test('website form evidence skips dialog-only submissions and observes network method overrides',async()=>{
+  const page='https://merchant.example/confirm';
+  const alternate='https://alternate.example/submit';
+  const projection=(buttons:string)=>projectWebsite(page,
+    `<dialog open><form method="dialog" action="${fixture}"><input name="method" type="password">${buttons}</form></dialog>`);
+  const dialogOnly=projection(`<button formaction="${alternate}">Close</button>`);
+  assert.equal(dialogOnly.sensitiveForm,true);
+  assert.deepEqual(dialogOnly.formActions,[]);
+  const lookup=(url:string)=>({state:'observed' as const,match:url===fixture||url===alternate});
+  assert.equal((await assess(dialogOnly,lookup)).verdict,'no_clear_indicators');
+  const network=projection('<button formmethod="post">Submit</button>'
+    +`<button formmethod="GET" formaction="${alternate}">Send elsewhere</button>`);
+  assert.deepEqual(network.formActions,[fixture,alternate]);
+  assert.equal((await assess(network,lookup)).verdict,'verified_threat');
+  const defaultNetwork=projectWebsite(page,
+    `<form action="/send"><input type="password"><button formmethod="dialog" formaction="${alternate}">Close</button></form>`);
+  assert.deepEqual(defaultNetwork.formActions,['https://merchant.example/send']);
+});
 test('standalone credential safety advice does not hide a separate request for the code',async()=>{
   const advisory='Do not share your account password or OTP. Our bank will never ask.';
   const safe=await assess({kind:'sms',text:advisory},noMatch);

@@ -97,12 +97,19 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
       else destinationsIncomplete=true;
     } catch { destinationsIncomplete=true; }
   };
-  for(const form of forms) addAction(form,'action');
+  const isDialogMethod=(element:Element,name:string)=>
+    Element.prototype.getAttribute.call(element,name)?.toLowerCase()==='dialog';
+  for(const form of forms) if(!isDialogMethod(form,'method')) addAction(form,'action');
   if(forms.size) {
-    const submitters=root.querySelectorAll<HTMLButtonElement|HTMLInputElement>('button[formaction],input[formaction]');
+    const submitters=root.querySelectorAll<HTMLButtonElement|HTMLInputElement>(
+      'button[formaction],input[formaction],button[formmethod],input[formmethod]');
     for(const control of submitters) {
-      if(control.form&&forms.has(control.form)&&['submit','image'].includes(control.type)
-        &&visible(control)&&!control.matches(':disabled')) addAction(control,'formaction');
+      const form=control.form;
+      if(!form||!forms.has(form)||!['submit','image'].includes(control.type)||!visible(control)||control.matches(':disabled')) continue;
+      const dialog=control.hasAttribute('formmethod')?isDialogMethod(control,'formmethod'):isDialogMethod(form,'method');
+      if(dialog) continue;
+      if(control.hasAttribute('formaction')) addAction(control,'formaction');
+      else addAction(form,'action');
     }
   }
   const body=root.innerText;

@@ -465,6 +465,17 @@ try {
         throw new Error('The removed dynamic form left an active assessment.');
       }
     },dynamicPage);
+    const dialogPage='https://merchant-dialog.example/confirm';
+    await browser.route(dialogPage,route=>route.fulfill({contentType:'text/html',body:
+      `<dialog open><form method="dialog" action="${url}"><input type="password" name="method"><button type="submit">Done</button></form></dialog>`}));
+    await target.goto(dialogPage);
+    await assert.rejects(warning.waitFor({timeout:850}),{name:'TimeoutError'});
+    const submitter=target.getByRole('button',{name:'Done'});
+    await submitter.evaluate(button=>button.setAttribute('formmethod','post'));
+    await warning.getByText('Agent007: verified threat').waitFor();
+    await submitter.evaluate(button=>button.setAttribute('formmethod','dialog'));
+    await warning.waitFor({state:'detached'});
+    assert.equal(target.url(),dialogPage);
     await target.goto(origin+'/another-form');
     await warning.waitFor();
     await popup.bringToFront();

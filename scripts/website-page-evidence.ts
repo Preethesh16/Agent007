@@ -50,7 +50,8 @@ export function projectWebsite(url:string,html:string):ScanRequest {
       &&(type==='password'||attribute(node,'autocomplete')?.toLowerCase().split(/[\t\n\f\r ]+/)
         .some(token=>autocomplete.has(token)))) fields.push({node,form});
     if((node.nodeName==='button'&&(!type||type==='submit')||node.nodeName==='input'&&(type==='submit'||type==='image'))
-      &&attribute(node,'disabled')===undefined&&attribute(node,'formaction')!==undefined) submitted.push({node,form});
+      &&attribute(node,'disabled')===undefined
+      &&(attribute(node,'formaction')!==undefined||attribute(node,'formmethod')!==undefined)) submitted.push({node,form});
     for(let i=(node.childNodes?.length??0)-1;i>=0;i--) stack.push({node:node.childNodes![i],form});
   }
   const owner=(control:Control)=>{
@@ -69,10 +70,16 @@ export function projectWebsite(url:string,html:string):ScanRequest {
       else destinationsIncomplete=true;
     } catch { destinationsIncomplete=true; }
   };
-  for(const form of observedForms) add(form,'action');
+  const dialogMethod=(node:Node,name:string)=>attribute(node,name)?.toLowerCase()==='dialog';
+  for(const form of observedForms) if(!dialogMethod(form,'method')) add(form,'action');
   for(const control of submitted){
     const form=owner(control);
-    if(form&&observedForms.has(form)) add(control.node,'formaction');
+    if(!form||!observedForms.has(form)) continue;
+    const dialog=attribute(control.node,'formmethod')===undefined
+      ?dialogMethod(form,'method'):dialogMethod(control.node,'formmethod');
+    if(dialog) continue;
+    if(attribute(control.node,'formaction')!==undefined) add(control.node,'formaction');
+    else add(form,'action');
   }
   return {kind:'website',url:url.length<=MAX_URL?url:undefined,text:text.join(' ').slice(0,MAX_TEXT),
     formActions:[...formActions],sensitiveForm:!!fields.length,destinationsIncomplete,
