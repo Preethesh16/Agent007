@@ -36,6 +36,12 @@ Use **Load signed policy** and choose `dist/demo/policy.json` in each client. Th
 
 `dist/native/linux-filter.cjs` consumes signed, dedicated endpoint rules. `--preview POLICY` prints the transaction without changing the network. The privileged `--watch POLICY` mode requires a root-owned regular policy file, independently configured trust key, util-linux flock, nftables with JSON table listing and timeout sets, and a deployment-owned Node.js binary. It uses an isolated `inet agent007` table with renewable endpoint leases. `--pause` clears Agent007 rules. Stop the watchdog before manually clearing its table. Keep the privileged binaries, policy path and trust configuration in an administrator-controlled directory. Keep using the same policy path for the deployment. The supervisor stores the last accepted version and payload digest in the adjacent `.accepted` file, which survives restarts. Publish any rollback as a new signed version. Use one watchdog per network namespace.
 
+### Run the Linux filter as a systemd service
+
+On a managed Linux test machine, use the unit shipped in `dist/native/agent007-nftables.service`. It expects Node.js at `/usr/bin/node` and the bundled watchdog at `/opt/agent007/native/linux-filter.cjs`. Install the files in administrator-owned directories and place your signed snapshot at `/etc/agent007/policy.json`. Set `AGENT007_POLICY_KEY` in the root-owned `/etc/agent007/watchdog.env` to the deployment public key. To see filter status in the desktop app, launch it with `AGENT007_NATIVE_STATUS_FILE=/run/agent007/status.json`.
+
+Install the unit in `/etc/systemd/system` and run `sudo systemctl daemon-reload`. Start a controlled trial with `sudo systemctl start agent007-nftables.service` and read the watchdog output with `journalctl -u agent007-nftables.service`. Stop the trial with `sudo systemctl stop agent007-nftables.service`. The supervisor removes its nftables table on a graceful stop. Its short rule leases also protect against a stranded block after an abrupt stop. The unit definition is verified offline in CI. [systemd execution settings](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
+
 ## Tests
 
 ```sh

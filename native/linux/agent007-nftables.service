@@ -1,0 +1,31 @@
+[Unit]
+Description=Agent007 verified endpoint filter
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/agent007/watchdog.env
+Environment=AGENT007_NATIVE_STATUS_FILE=/run/agent007/status.json
+ExecStartPre=/usr/bin/test -s /etc/agent007/policy.json
+ExecStart=/usr/bin/node /opt/agent007/native/linux-filter.cjs --watch /etc/agent007/policy.json
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=12s
+RuntimeDirectory=agent007
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+ProtectSystem=strict
+ReadWritePaths=/etc/agent007
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

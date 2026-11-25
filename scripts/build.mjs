@@ -14,6 +14,7 @@ await Promise.all([
     define:{AGENT007_POLICY_KEY:JSON.stringify(process.env.AGENT007_POLICY_KEY ?? '')}}),
   build({...common,entryPoints:['src/extension/view.ts'],outfile:'dist/extension/view.js',platform:'browser'}),
   ...['desktop','extension'].flatMap(dir=>['index.html','style.css'].map(file=>cp('src/ui/'+file,'dist/'+dir+'/'+file))),
+  cp('native/linux/agent007-nftables.service','dist/native/agent007-nftables.service'),
   cp('src/extension/manifest.json','dist/extension/manifest.json'),
   cp('src/extension/blocked.html','dist/extension/blocked.html'),
 ]);
