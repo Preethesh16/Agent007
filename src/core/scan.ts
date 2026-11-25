@@ -1,4 +1,5 @@
 import { getDomain } from 'tldts';
+import { smsSignal } from './sms-model';
 
 export const MAX_TEXT = 16_384;
 export const MAX_TARGETS = 8;
@@ -67,7 +68,7 @@ const patterns = {
   install: /(?:install|download|sideload).{0,40}(?:apk|remote access|application|\bapp\b)/iu,
   pressure: /\b(?:urgent|immediately|suspended|blocked|frozen|last chance|act now)\b|तुरंत|ನಿರ್ಬಂಧ/iu,
 };
-export async function assess(request: ScanRequest, lookup: Lookup = () => ({state: 'unavailable', match: false})): Promise<Assessment> {
+export async function assess(request: ScanRequest, lookup: Lookup = () => ({state: 'unavailable', match: false}), options: {smsClassifier?:boolean} = {}): Promise<Assessment> {
   if (!isScanRequest(request)) throw new Error('Invalid scan input.');
   const evidence: Observation[] = [];
   const add = (code: string, source: Observation['source'], detail: string) => {
@@ -81,10 +82,13 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   const brand = brands.find(b => b.aliases.test(identity));
   const account = patterns.account.test(body);
   const payment = patterns.payment.test(body);
+  const change = /(?:please|must|kindly|need to|effective immediately).{0,25}(?:change|update|replace|use(?:\s+the)?\s+new).{0,35}(?:bank|payment|account).{0,30}(?:details|instructions|number|account)/iu.test(body);
+  const smsModel = options.smsClassifier !== false && request.kind === 'sms' && smsSignal(body);
   const install = patterns.install.test(body);
   const pressure = patterns.pressure.test(body);
   if (account) add('account_request', request.kind, 'The wording suggests a request to verify an account or provide credentials.');
-  if (payment) add('payment_request', request.kind, 'The wording suggests new payment instructions or a request to transfer money.');
+  if (payment || change) add('payment_request', request.kind, 'The wording suggests new payment instructions or a request to transfer money.');
+  if (smsModel) add('sms_text_model','sms','The prototype message classifier found text associated with scam fixtures.');
   if (install) add('app_request', request.kind, 'The message asks the recipient to install software.');
   if (pressure) add('urgency', request.kind, 'The wording attempts to create urgency.');
   if (brand) add('claimed_brand', request.kind, `The content mentions ${brand.name}.`);
@@ -151,13 +155,14 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   const finding = (account && (brandMismatch || mismatch || labelMismatch || pressure))
     || (payment && (mismatch || brandMismatch || labelMismatch || pressure))
     || install && (pressure || brandMismatch)
+    || change || smsModel && (account || payment || install)
     || labelMismatch || Boolean(request.sensitiveForm && (brandMismatch || externalForm));
   const insufficient = !body && !primary && !request.sensitiveForm
     || request.kind === 'url' && !primary
     || request.kind === 'url' && !!primary && coverage.reputation !== 'observed' && !finding;
   const verdict: Verdict = confirmed.length ? 'verified_threat' : finding ? 'suspicious'
     : insufficient ? 'unable_to_assess' : 'no_clear_indicators';
-  const action: Action = verdict === 'verified_threat' ? 'avoid_destination' : finding && payment ? 'verify_payment'
+  const action: Action = verdict === 'verified_threat' ? 'avoid_destination' : finding && (payment || change) ? 'verify_payment'
     : verdict === 'unable_to_assess' || verdict === 'no_clear_indicators' ? 'review_coverage' : 'verify_independently';
   return {verdict, action, evidence, coverage, domain: confirmed[0]?.target.domain ?? primary?.domain};
 }

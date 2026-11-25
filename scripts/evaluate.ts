@@ -1,0 +1,65 @@
+import { readFile } from 'node:fs/promises';
+import { assess,isScanRequest,type Assessment,type ScanRequest } from '../src/core/scan';
+import { explainLocally } from '../src/core/model';
+type InputRow={id:string;campaign:string;language:string;phase:'development'|'holdout';label:'legitimate'|'fraud';
+  knownUrls?:string[]; request:ScanRequest};
+type Outcome={row:InputRow;result:Assessment;rules:Assessment;localMs:number;modelMs?:number;modelUsed:boolean};
+
+const custom=process.argv.slice(2).find(x=>!x.startsWith('--'));
+const useModel=process.argv.includes('--ollama');
+const input=await readFile(custom??'research/evaluation-fixtures.jsonl','utf8');
+const rows=input.trim().split('\n').map(line=>JSON.parse(line) as InputRow);
+const ids=new Set<string>();
+const phases=new Map<string,InputRow['phase']>();
+for(const row of rows){
+  if(!row.id||ids.has(row.id)||!row.campaign||!row.language||!['development','holdout'].includes(row.phase)
+    ||!['legitimate','fraud'].includes(row.label)||!isScanRequest(row.request)
+    ||row.knownUrls!==undefined&&(!Array.isArray(row.knownUrls)||row.knownUrls.some(u=>typeof u!=='string'))){
+    throw new Error('Invalid or duplicate evaluation row.');
+  }
+  ids.add(row.id);
+  if(phases.has(row.campaign)&&phases.get(row.campaign)!==row.phase) throw new Error('Campaign overlaps phases.');
+  phases.set(row.campaign,row.phase);
+}
+const outcomes:Outcome[]=[];
+for(const row of rows.filter(r=>r.phase==='holdout')){
+  const start=performance.now();
+  const result=await assess(row.request,url=>({state:'observed',match:row.knownUrls?.includes(url)??false}));
+  const localMs=performance.now()-start;
+  const rules=await assess(row.request,()=>({state:'unavailable',match:false}),{smsClassifier:false});
+  const modelStart=performance.now();
+  const model=useModel?await explainLocally(result).catch(()=>undefined):undefined;
+  outcomes.push({row,result,rules,localMs,modelMs:useModel?performance.now()-modelStart:undefined,modelUsed:!!model});
+}
+if(!outcomes.length) throw new Error('No holdout rows to score.');
+function proportion(count:number,n:number){
+  if(!n) return null;
+  const p=count/n, z=1.959963984540054;
+  const d=1+z*z/n, mid=(p+z*z/(2*n))/d, delta=z*Math.sqrt((p*(1-p)+z*z/(4*n))/n)/d;
+  return {value:p,ci95:[Math.max(0,mid-delta),Math.min(1,mid+delta)]};
+}
+function summarize(group:Outcome[],pred:(row:Outcome)=>boolean){
+  const p=group.filter(o=>o.row.label==='fraud'), n=group.filter(o=>o.row.label==='legitimate');
+  const tp=p.filter(pred).length,fp=n.filter(pred).length;
+  return {cases:group.length,truePositive:tp,falsePositive:fp,falseNegative:p.length-tp,trueNegative:n.length-fp,
+    recall:proportion(tp,p.length),precision:proportion(tp,tp+fp),falseWarnings:proportion(fp,n.length)};
+}
+const warn=(r:Assessment)=>r.verdict==='verified_threat'||r.verdict==='suspicious';
+const p95=(numbers:number[])=>{const sorted=[...numbers].sort((a,b)=>a-b);return sorted[Math.ceil(sorted.length*.95)-1]??null;};
+const groups=(key:(o:Outcome)=>string)=>[...new Set(outcomes.map(key))]
+  .map(value=>({name:value,...summarize(outcomes.filter(o=>key(o)===value),o=>warn(o.result))}));
+console.log(JSON.stringify({
+  corpus:custom?'externally supplied':'synthetic fixtures only',
+  overall:{
+    reputationOnly:summarize(outcomes,o=>o.result.verdict==='verified_threat'),
+    rulesOnly:summarize(outcomes,o=>warn(o.rules)),
+    smsTextClassifier:summarize(outcomes.filter(o=>o.row.request.kind==='sms'),o=>o.result.evidence.some(e=>e.code==='sms_text_model')),
+    fused:summarize(outcomes,o=>warn(o.result)),
+  },
+  concerns:{abstained:outcomes.filter(o=>o.result.verdict==='unable_to_assess').length,p95LocalMs:p95(outcomes.map(o=>o.localMs))},
+  cohorts:{surface:groups(o=>o.row.request.kind),language:groups(o=>o.row.language),
+    knownAtDecision:groups(o=>o.row.knownUrls?.length?'listed':'unlisted')},
+  reasoning:useModel?{validExplanations:outcomes.filter(o=>o.modelUsed).length,
+    p95Ms:p95(outcomes.flatMap(o=>o.modelMs===undefined?[]:[o.modelMs])),
+    note:'Model explanations do not change the measured detector verdict.'}:null,
+},null,2));

@@ -105,3 +105,35 @@ test('cloud explanation sends only reviewed coded evidence and cannot follow red
   assert.equal(result?.action,'verify_payment');
   assert.equal(await explainInCloud('https://cloud.example/model',res,async()=>new Response('x'.repeat(4097))),undefined);
 });
+
+test('the configured local Web Risk bridge checks HTTP(S) destinations without opening them',async()=>{
+  const {localWebRisk}=await import('../src/core/reputation');
+  assert.equal(localWebRisk('https://remote.test'),undefined);
+  let calls=0;
+  const lookup=localWebRisk('9080',async(url,request)=>{
+    calls++;
+    assert.equal(url,'http://127.0.0.1:9080/v1/uris:search');
+    assert.equal(request?.redirect,'error');
+    assert.deepEqual(JSON.parse(String(request?.body)),{uri:fixture});
+    return Response.json({threat:{threatTypes:['SOCIAL_ENGINEERING']}});
+  })!;
+  assert.deepEqual(await lookup(fixture),{state:'observed',match:true});
+  assert.deepEqual(await lookup('file:///tmp/private'),{state:'unavailable',match:false});
+  assert.equal(calls,1);
+  assert.deepEqual(await localWebRisk('9080',async()=>Response.json({error:'not ready'},{status:503}))!(fixture),
+    {state:'error',match:false});
+});
+
+test('a genuine sender’s explicit payment-detail change gets independent verification advice',async()=>{
+  const request:ScanRequest={kind:'email',from:'supplier@vendor.example'};
+  const positive=await assess({...request,text:'Please use the new bank account details for this invoice.'});
+  assert.equal(positive.verdict,'suspicious');
+  assert.equal(positive.action,'verify_payment');
+  assert.equal((await assess({...request,text:'Please use the bank account details already on file.'})).verdict,'no_clear_indicators');
+});
+
+test('the reproducible SMS baseline recognizes a strongly matching fixture',async()=>{
+  const {smsSignal}=await import('../src/core/sms-model');
+  assert.equal(smsSignal('Urgent account verification request. Share your OTP immediately.'),true);
+  assert.equal(smsSignal('Your normal monthly statement is ready.'),false);
+});

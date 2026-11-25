@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { MAX_MIME, parseEmail } from '../core/email';
 import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../core/model';
+import { localWebRisk } from '../core/reputation';
 import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
 import { assess, isScanRequest, MAX_TEXT, parseTarget, type Assessment } from '../core/scan';
 import { connectNativeHost } from './native-messaging';
@@ -15,6 +16,12 @@ let openGeneration = 0;
 let openTicket: {url: string; code: string; expiresAt: number} | undefined;
 const trustedKey = process.env.AGENT007_POLICY_KEY ?? '';
 const endpoint = cloudEndpoint(process.env.AGENT007_CLOUD_ENDPOINT);
+const reputation = localWebRisk(process.env.AGENT007_WEB_RISK_PORT);
+const policyLookup = async (url:string) => {
+  const signed=exactLookup(policy,url);
+  if(signed.match || !reputation) return signed;
+  return reputation(url);
+};
 let cloudTicket: {code:string; result:Assessment; expiresAt:number}|undefined;
 function offerCloud(result:Assessment) {
   cloudTicket = endpoint && result.evidence.length ? {code:crypto.randomUUID(),result,expiresAt:Date.now()+60_000} : undefined;
@@ -25,7 +32,7 @@ function offerCloud(result:Assessment) {
 
 const allowedScan = async (request: unknown, useModel = false) => {
   if (!isScanRequest(request)) throw new Error('Invalid scan request.');
-  const assessment = await assess(request, url => exactLookup(policy,url));
+  const assessment = await assess(request,policyLookup);
   if (useModel) {
     try { assessment.model = await explainLocally(assessment); }
     catch { /* The local assessment remains valid. */ }
@@ -103,7 +110,7 @@ ipcMain.handle('open', async (event, code: unknown) => {
   openTicket = undefined;
   if (!ticket || code !== ticket.code || ticket.expiresAt < Date.now()) throw new Error('Run Check and open again.');
   const target = parseTarget(ticket.url);
-  if (!target || exactLookup(policy,target.url).match) throw new Error('Destination blocked by a verified rule.');
+  if (!target || (await policyLookup(target.url)).match) throw new Error('Destination blocked by a verified rule.');
   await shell.openExternal(target.url);
 });
 

@@ -45,7 +45,7 @@ The desktop smoke needs a display, for example Xvfb on Linux. The native smoke u
 
 ## Pilot status
 
-The desktop/browser app, signed fixture policy and Linux adapter support controlled pilot development. Hosted threat intelligence, calibrated multilingual ML, cloud consent workflow, and a current real-world evaluation corpus require additional integration and validation. Real Gmail and Outlook layouts should be checked with consenting test accounts. The application never fetches arbitrary destinations to score a selected URL.
+The desktop/browser app, signed fixture policy and Linux adapter support controlled pilot development. Live threat intelligence and cloud deployments, calibrated multilingual accuracy, and a current real-world evaluation corpus require pilot configuration and validation. Real Gmail and Outlook layouts should be checked with consenting test accounts. The application never fetches arbitrary destinations to score a selected URL.
 
 ### Windows and macOS adapter source
 
@@ -55,3 +55,13 @@ The desktop/browser app, signed fixture policy and Linux adapter support control
 ### Optional cloud explanations
 
 A deployment can configure `AGENT007_CLOUD_ENDPOINT` to a trusted HTTPS service accepting a JSON packet of verdict, coverage, coded observations and approved action. It must return `{ "evidenceIds": ["E1"], "action": "verify_independently" }` using the appropriate reviewed action. The desktop shows the endpoint origin and exact coded payload before offering a single-use send button. The default is local. The service receives neither original content nor destination URLs. Configure the browser and native blocking paths independently.
+
+### Optional desktop reputation sidecar
+
+The desktop can use Google's [open-source Web Risk Update client](https://github.com/google/webrisk) when you run the trusted `wrserver` on loopback. Set `AGENT007_WEB_RISK_PORT` to its loopback port. Keep the provider key in the sidecar deployment. The app sends a URL only to the local service, and the sidecar performs its documented hash-prefix and confirmation process. This adapter has fixture contract tests. A live check requires your Web Risk account and an explicitly configured local sidecar. Browser and native enforcement continue using their own signed rule scope.
+
+## Research and measurement
+
+`npm run train:sms` regenerates the word/character TF-IDF logistic model from the small synthetic training corpus. The model provides supporting evidence. Replace the corpus with permitted, representative labeled data before using any release-quality threshold.
+
+`npm run --silent evaluate` scores the separate synthetic holdout fixtures and emits JSON with reputation-only and rules-only baselines, an SMS text-only baseline, fused results, cohort counts, Wilson intervals and latency. Provide a compatible JSONL file after `--` to evaluate a permitted corpus. The script rejects repeated IDs and campaigns shared across development and holdout. `--ollama` additionally measures structured explanation availability and latency. See the bundled fixture fields for the input format. Synthetic fixture results exercise the pipeline and do not estimate real-world recall.
