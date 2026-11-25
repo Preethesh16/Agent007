@@ -1,7 +1,12 @@
 // Injected in the extension's isolated world. This surface only displays advice.
-export async function showPageWarning(expectedUrl: string, verdict: 'suspicious'|'verified_threat') {
+export async function showPageWarning(expectedUrl: string, verdict?: 'suspicious'|'verified_threat', showNew=true) {
   const id='agent007-page-warning';
-  if(location.href!==expectedUrl||document.getElementById(id)) return;
+  const scope=globalThis as typeof globalThis&{agent007PageWarning?:{verdict:string;url:string;remove:()=>void}};
+  if(location.href!==expectedUrl) return;
+  const previous=scope.agent007PageWarning;
+  if(verdict&&previous?.verdict===verdict&&previous.url===expectedUrl&&document.getElementById(id)) return;
+  previous?.remove();
+  if(!verdict||!showNew||document.getElementById(id)) return;
 
   const host=document.createElement('div');
   host.id=id;
@@ -26,6 +31,7 @@ export async function showPageWarning(expectedUrl: string, verdict: 'suspicious'
   function remove() {
     cancelled=true;
     host.remove();
+    if(scope.agent007PageWarning?.remove===remove) delete scope.agent007PageWarning;
     chrome.storage.onChanged.removeListener(onChange);
   }
   function onChange(changes: {[key:string]:chrome.storage.StorageChange}, area: string) {
@@ -43,6 +49,7 @@ export async function showPageWarning(expectedUrl: string, verdict: 'suspicious'
       return;
     }
     document.documentElement.append(host);
+    scope.agent007PageWarning={url:expectedUrl,verdict,remove};
     return true;
   } catch {
     remove();

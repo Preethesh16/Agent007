@@ -4,6 +4,7 @@ import { assess, isScanRequest, parseTarget, type Assessment, type Observation, 
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
 import { capture, webmailHosts } from './capture';
 import { showPageWarning } from './warning';
+import { watchPageForms } from './page-watch';
 import { desktopCompanion } from './companion';
 import { chatHost } from './chat-capture';
 declare const AGENT007_POLICY_KEY: string;
@@ -103,8 +104,14 @@ async function pageEvidence(tabId:number,mode:'website'|'email') {
 }
 const companion=desktopCompanion(scan,id=>pageEvidence(id,'website'),async()=>(await config()).policy);
 
-function warnAboutPage(tabId:number,documentId:string,url:string,verdict:'suspicious'|'verified_threat',evidence:Observation[]) {
+function warnAboutPage(tabId:number,documentId:string,navigation:object,url:string,
+  verdict?:'suspicious'|'verified_threat',evidence:Observation[]=[]){
   const next=warningsQueue.then(async()=>{
+    if(navigations.get(tabId)!==navigation) return;
+    if(!verdict) {
+      await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:showPageWarning,args:[url]});
+      return;
+    }
     const {origin,pathname}=new URL(url);
     const findings=evidence.map(({code,detail})=>JSON.stringify([code,detail])).sort();
     const input=new TextEncoder().encode(JSON.stringify([origin,pathname,verdict,findings]));
@@ -113,10 +120,11 @@ function warnAboutPage(tabId:number,documentId:string,url:string,verdict:'suspic
     const stored=(await chrome.storage.session.get(warningHistoryKey))[warningHistoryKey];
     const now=Date.now();
     const recent=Array.isArray(stored)?stored.filter(item=>item?.at>now-repeatWarningMs&&item.at<=now):[];
-    if(recent.some(item=>item.key===key)) return;
+    if(navigations.get(tabId)!==navigation) return;
+    const showNew=!recent.some(item=>item.key===key);
     // A failed injection or a replaced document must not suppress the next advisory.
     const [warning]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
-      func:showPageWarning,args:[url,verdict]});
+      func:showPageWarning,args:[url,verdict,showNew]});
     if(warning?.result===true) await chrome.storage.session.set({[warningHistoryKey]:[...recent,{key,at:Date.now()}].slice(-256)});
   });
   warningsQueue=next.catch(()=>{});
@@ -127,18 +135,28 @@ async function record(tabId:number, request:ScanRequest, background?:{documentId
   const publish=serializePageResults(async()=>{
     if(background) {
       const {enabled,experimentalAdvisories}=await config();
-      if(!enabled||navigations.get(tabId)!==background.navigation
-        ||(result.verdict!=='verified_threat'&&!(experimentalAdvisories&&result.verdict==='suspicious'))) return false;
+      if(!enabled||navigations.get(tabId)!==background.navigation) return;
+      if(result.verdict!=='verified_threat'&&!(experimentalAdvisories&&result.verdict==='suspicious')){
+        const key='result:'+tabId;
+        const stored=(await chrome.storage.session.get(key))[key] as StoredAssessment|undefined;
+        if(stored?.background){
+          await chrome.storage.session.remove(key);
+          await chrome.action.setBadgeText({tabId,text:''});
+        }
+        return 'clear';
+      }
     }
     const stored:StoredAssessment={...result,background:!!background,kind:request.kind};
     await chrome.storage.session.set({['result:'+tabId]:stored});
     await chrome.action.setBadgeText({tabId,text:result.verdict==='verified_threat'?'!':result.verdict==='suspicious'?'?':'✓'});
     await chrome.action.setBadgeBackgroundColor({tabId,color:result.verdict==='verified_threat'?'#943638':'#096765'});
-    return true;
+    return 'published';
   });
-  if(await publish && background && request.sensitiveForm && request.url
-    && (result.verdict==='verified_threat'||result.verdict==='suspicious')) {
-    await warnAboutPage(tabId,background.documentId,request.url,result.verdict,result.evidence);
+  const outcome=await publish;
+  if(outcome&&background&&request.url){
+    const verdict=outcome==='published'&&request.sensitiveForm
+      &&(result.verdict==='verified_threat'||result.verdict==='suspicious')?result.verdict:undefined;
+    await warnAboutPage(tabId,background.documentId,background.navigation,request.url,verdict,result.evidence);
   }
 }
 function serializePageResults<T>(operation:()=>Promise<T>) {
@@ -158,7 +176,13 @@ async function clearBackgroundResults(advisoriesOnly:boolean) {
 }
 async function configureBackground(enabled:boolean) {
   await chrome.storage.local.set({enabled});
-  try {return await updateRules();}
+  try {
+    const active=await updateRules();
+    if(enabled) void chrome.tabs.query({active:true}).then(tabs=>{
+      for(const tab of tabs) if(tab.id!==undefined&&tab.status==='complete') void checkWebsite(tab.id,tab.url).catch(()=>{});
+    }).catch(()=>{});
+    return active;
+  }
   finally {if(!enabled) await serializePageResults(()=>clearBackgroundResults(false));}
 }
 chrome.runtime.onInstalled.addListener(()=>{
@@ -183,6 +207,13 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
     // Resolve only the token attached to this extension document. A webpage cannot supply a URL.
     void checkInterception(sender.url.slice(blockPage.length+1))
       .then(send,()=>send(undefined));
+    return true;
+  }
+  if(message?.type==='page-form-change'&&sender.frameId===0&&sender.tab?.id!==undefined&&sender.documentId){
+    const id=sender.tab.id;
+    void chrome.tabs.get(id).then(tab=>{
+      if(tab.url===sender.url&&tab.status==='complete') return checkWebsite(id,tab.url,sender.documentId);
+    }).then(()=>send(),()=>send());
     return true;
   }
   if(sender.url!==chrome.runtime.getURL('index.html')) return false;
@@ -259,22 +290,28 @@ chrome.permissions.onRemoved.addListener(({origins})=>{
   }).catch(()=>{});
 });
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name===alarmName) void refresh().catch(()=>{});});
+async function checkWebsite(id:number,url?:string,sourceDocument?:string){
+  const target=parseTarget(url??'');
+  if(!url||!target||chatHost(target.hostname)||target.hostname===webmailHosts.gmail||webmailHosts.outlook.includes(target.hostname)) return;
+  const navigation={};
+  if(!sourceDocument) navigations.set(id,navigation);
+  const previous=navigations.get(id);
+  if(!(await config()).enabled||navigations.get(id)!==previous) return;
+  const {request,documentId}=await pageEvidence(id,'website');
+  if(request.url!==url||navigations.get(id)!==previous||sourceDocument&&sourceDocument!==documentId) return;
+  navigations.set(id,navigation);
+  if(!sourceDocument) await chrome.scripting.executeScript({
+    target:{tabId:id,documentIds:[documentId]},func:watchPageForms,args:[url],
+  });
+  await record(id,request,{documentId,navigation});
+}
 chrome.tabs.onUpdated.addListener((id,change,tab)=>{
   if(change.url||change.status==='loading') {
     navigations.delete(id);
     void chrome.storage.session.remove('result:'+id);
     void chrome.action.setBadgeText({tabId:id,text:''});
   }
-  if(change.status!=='complete') return;
-  const target=parseTarget(tab.url??'');
-  if(!target||chatHost(target.hostname)||target.hostname===webmailHosts.gmail||webmailHosts.outlook.includes(target.hostname)) return;
-  const navigation={};
-  navigations.set(id,navigation);
-  void (async()=>{
-    if (!(await config()).enabled) return;
-    const {request,documentId}=await pageEvidence(id,'website');
-    if(request.url===tab.url) await record(id,request,{documentId,navigation});
-  })().catch(()=>{});
+  if(change.status==='complete'||change.url&&tab.status==='complete') void checkWebsite(id,tab.url).catch(()=>{});
 });
 chrome.tabs.onRemoved.addListener(id=>{
   navigations.delete(id);

@@ -419,6 +419,23 @@ try {
     assert.equal(downgrade.coverage.page,'unavailable');
     assert.equal(downgrade.coverage.destinations,'unavailable');
     assert.doesNotMatch(JSON.stringify(downgrade),/private-payment-fixture/);
+    const dynamicPage='https://merchant-spa.example/checkout';
+    await browser.route(dynamicPage,route=>route.fulfill({contentType:'text/html',body:'<main>Merchant checkout</main>'}));
+    await target.goto(dynamicPage);
+    await target.locator('main').evaluate((main,fixtureUrl)=>{
+      main.innerHTML='<form action="/process"><input autocomplete="cc-number"><button>Pay</button></form>';
+      main.querySelector('form').action=fixtureUrl;
+    },url);
+    await warning.getByText('Agent007: verified threat').waitFor();
+    await target.locator('form').evaluate(form=>form.remove());
+    await warning.waitFor({state:'detached'});
+    await worker.evaluate(async page=>{
+      const [tab]=await chrome.tabs.query({url:page});
+      const key='result:'+tab.id;
+      if((await chrome.storage.session.get(key))[key]||await chrome.action.getBadgeText({tabId:tab.id})){
+        throw new Error('The removed dynamic form left an active assessment.');
+      }
+    },dynamicPage);
     await target.goto(origin+'/another-form');
     await warning.waitFor();
     await popup.bringToFront();
