@@ -1,8 +1,14 @@
 // Injected in the extension's isolated world. This surface only displays advice.
-export async function showPageWarning(expectedUrl: string, verdict?: 'suspicious'|'verified_threat', showNew=true) {
+export async function showPageWarning(expectedUrl: string, verdict:'suspicious'|'verified_threat'|null=null,
+  showNew=true, deadline:number|null=null) {
   const id='agent007-page-warning';
-  const scope=globalThis as typeof globalThis&{agent007PageWarning?:{verdict:string;url:string;remove:()=>void}};
+  const scope=globalThis as typeof globalThis&{
+    agent007PageWarning?:{verdict:string;url:string;remove:()=>void};
+    agent007PageWatch?:{setDeadline:(deadline?:number)=>void};
+  };
   if(location.href!==expectedUrl) return;
+  scope.agent007PageWatch?.setDeadline(deadline??undefined);
+  if(verdict==='verified_threat'&&deadline!==null&&deadline<=Date.now()) verdict=null;
   const previous=scope.agent007PageWarning;
   if(verdict&&previous?.verdict===verdict&&previous.url===expectedUrl&&document.getElementById(id)) return;
   previous?.remove();
@@ -44,6 +50,7 @@ export async function showPageWarning(expectedUrl: string, verdict?: 'suspicious
   try {
     const state=await chrome.storage.local.get(['enabled','experimentalAdvisories']);
     if(cancelled||state.enabled!==true||(verdict==='suspicious'&&state.experimentalAdvisories!==true)
+      ||verdict==='verified_threat'&&deadline!==null&&deadline<=Date.now()
       ||location.href!==expectedUrl||document.getElementById(id)) {
       remove();
       return;

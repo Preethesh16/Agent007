@@ -339,6 +339,13 @@ test('reputation expiry and malformed threat evidence stay outside verified verd
   const expired=await assess({kind:'url',url:fixture},()=>({...valid,expiresAt:Date.now()}));
   assert.equal(expired.verdict,'unable_to_assess');
   assert.equal(expired.coverage.reputation,'unavailable');
+  assert.equal(expired.verifiedUntil,undefined);
+  const alternate='https://another.example/check';
+  const several=await assess({kind:'email',links:[{url:fixture},{url:alternate}]},url=>
+    ({...valid,expiresAt:url===fixture?future+1000:future}));
+  assert.equal(several.verdict,'verified_threat');
+  assert.equal(several.verifiedUntil,future);
+  assert.equal(Object.hasOwn(modelPreview(several),'verifiedUntil'),false);
 });
 
 test('a genuine sender’s explicit payment-detail change gets independent verification advice',async()=>{

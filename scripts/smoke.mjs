@@ -445,6 +445,31 @@ try {
     const verifiedForm=origin+'/verified-form';
     await browser.route(verifiedForm,route=>route.fulfill({contentType:'text/html',body:
       `<form action="${url}"><input type="password"></form>`}));
+    const expiringForm=origin+'/expiring-form';
+    const expiringAction='https://short-lived-fixture.example/submit';
+    await browser.route(expiringForm,route=>route.fulfill({contentType:'text/html',body:
+      `<form action="${expiringAction}"><input type="password"></form>`}));
+    const policyBody=JSON.parse(raw.toString());
+    const temporaryPolicy=Buffer.from(JSON.stringify({...policyBody,rules:[...policyBody.rules,{
+      kind:'url',target:expiringAction,expiresAt:Date.now()+6500,source:'controlled open form expiry',
+    }]}));
+    await worker.evaluate(signedPolicy=>chrome.storage.local.set({signedPolicy}),{
+      payload:temporaryPolicy.toString('base64'),signature:sign(null,temporaryPolicy,privateKey).toString('base64'),
+    });
+    await target.goto(expiringForm);
+    await target.bringToFront();
+    await warning.getByText('Agent007: verified threat').waitFor({timeout:5000});
+    await warning.waitFor({state:'detached',timeout:10_000});
+    await worker.evaluate(async page=>{
+      const [tab]=await chrome.tabs.query({url:page});
+      for(let attempt=0;attempt<50;attempt++){
+        if(!await chrome.action.getBadgeText({tabId:tab.id})) return;
+        await new Promise(done=>setTimeout(done,50));
+      }
+      throw new Error('The expired form left an active verified badge.');
+    },expiringForm);
+    assert.equal(target.url(),expiringForm);
+    await worker.evaluate(signedPolicy=>chrome.storage.local.set({signedPolicy}),envelope);
     await target.goto(verifiedForm);
     await warning.getByText('Agent007: verified threat').waitFor();
     await popup.bringToFront();

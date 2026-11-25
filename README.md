@@ -137,6 +137,8 @@ Website checks use the active page and visible sensitive form destinations, incl
 
 When browser Background protection is enabled, supported pages are rechecked after sensitive forms are added, removed, or changed. The observer batches form changes and never reads field values. Removing the form clears its background alert. Signed navigation rules still enforce only their exact approved matches. [Chrome isolated-world scripting](https://developer.chrome.com/docs/extensions/reference/api/scripting)
 
+An open form also rechecks when any of its current signed matches expires. Its verified banner is withdrawn at the recheck deadline, and a new result requires current evidence. The browser omits expired saved results from its popup even if a background tab's timers were delayed.
+
 The website scanner recognizes payment and credential autofill tokens inside grouped fields. The card marks page evidence unavailable if a visible embedded frame or a form or text limit leaves part of the page unchecked. The checker only uses complete URLs for exact reputation matching. [HTML form and autofill rules](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html)
 
 The [weighted URL audit](research/url-weighted-audit.md) compares separately fitted Kaggle PhiUSIIL and PhreshPhish models on domain-separated and external samples. The fitted candidate is available for research comparisons.

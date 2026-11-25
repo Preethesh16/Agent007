@@ -71,7 +71,10 @@ function serializeRules<T>(operation:()=>Promise<T>) {
   rulesQueue=next.then(()=>{},()=>{});
   return next;
 }
-const refresh=()=>serializeRules(updateRules);
+async function refresh(){
+  await serializeRules(updateRules);
+  await serializePageResults(clearExpiredResults);
+}
 
 function checkInterception(token:unknown) {
   return serializeRules(async()=>{
@@ -105,11 +108,12 @@ async function pageEvidence(tabId:number,mode:'website'|'email') {
 const companion=desktopCompanion(scan,id=>pageEvidence(id,'website'),async()=>(await config()).policy);
 
 function warnAboutPage(tabId:number,documentId:string,navigation:object,url:string,
-  verdict?:'suspicious'|'verified_threat',evidence:Observation[]=[]){
+  verdict:'suspicious'|'verified_threat'|undefined,evidence:Observation[],deadline?:number){
   const next=warningsQueue.then(async()=>{
     if(navigations.get(tabId)!==navigation) return;
     if(!verdict) {
-      await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:showPageWarning,args:[url]});
+      await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:showPageWarning,
+        args:[url,null,true,deadline??null]});
       return;
     }
     const {origin,pathname}=new URL(url);
@@ -124,7 +128,7 @@ function warnAboutPage(tabId:number,documentId:string,navigation:object,url:stri
     const showNew=!recent.some(item=>item.key===key);
     // A failed injection or a replaced document must not suppress the next advisory.
     const [warning]=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},
-      func:showPageWarning,args:[url,verdict,showNew]});
+      func:showPageWarning,args:[url,verdict,showNew,deadline??null]});
     if(warning?.result===true) await chrome.storage.session.set({[warningHistoryKey]:[...recent,{key,at:Date.now()}].slice(-256)});
   });
   warningsQueue=next.catch(()=>{});
@@ -136,7 +140,7 @@ async function record(tabId:number, request:ScanRequest, background?:{documentId
     if(background) {
       const {enabled,experimentalAdvisories}=await config();
       if(!enabled||navigations.get(tabId)!==background.navigation) return;
-      if(result.verdict!=='verified_threat'&&!(experimentalAdvisories&&result.verdict==='suspicious')){
+      if(expiredResult(result)||result.verdict!=='verified_threat'&&!(experimentalAdvisories&&result.verdict==='suspicious')){
         const key='result:'+tabId;
         const stored=(await chrome.storage.session.get(key))[key] as StoredAssessment|undefined;
         if(stored?.background){
@@ -156,7 +160,8 @@ async function record(tabId:number, request:ScanRequest, background?:{documentId
   if(outcome&&background&&request.url){
     const verdict=outcome==='published'&&request.sensitiveForm
       &&(result.verdict==='verified_threat'||result.verdict==='suspicious')?result.verdict:undefined;
-    await warnAboutPage(tabId,background.documentId,background.navigation,request.url,verdict,result.evidence);
+    await warnAboutPage(tabId,background.documentId,background.navigation,request.url,verdict,result.evidence,
+      outcome==='published'?result.verifiedUntil:undefined);
   }
 }
 function serializePageResults<T>(operation:()=>Promise<T>) {
@@ -170,6 +175,18 @@ async function clearBackgroundResults(advisoriesOnly:boolean) {
     const tab=key.match(/^result:(\d+)$/)?.[1];
     const stored=value as StoredAssessment|undefined;
     if(!tab||!stored?.background||(advisoriesOnly&&stored.verdict!=='suspicious')) return;
+    await chrome.storage.session.remove(key);
+    await chrome.action.setBadgeText({tabId:Number(tab),text:''});
+  }));
+}
+function expiredResult(result:Assessment){
+  return result.verifiedUntil!==undefined&&result.verifiedUntil<=Date.now();
+}
+async function clearExpiredResults(){
+  const session=await chrome.storage.session.get(null);
+  await Promise.allSettled(Object.entries(session).map(async ([key,value])=>{
+    const tab=key.match(/^result:(\d+)$/)?.[1];
+    if(!tab||!expiredResult(value as StoredAssessment)) return;
     await chrome.storage.session.remove(key);
     await chrome.action.setBadgeText({tabId:Number(tab),text:''});
   }));
@@ -263,7 +280,7 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
       case 'latest': {
         const key='result:'+await activeTab();
         const result=(await chrome.storage.session.get(key))[key] as StoredAssessment|undefined;
-        if(result?.background&&!(await config()).enabled) return;
+        if(result&&(expiredResult(result)||result.background&&!(await config()).enabled)) return;
         return result;
       }
       case 'background': return serializeRules(async()=>{

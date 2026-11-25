@@ -20,7 +20,7 @@ export type ScanRequest = {
   destinationsIncomplete?:boolean; pageIncomplete?:boolean;
 };
 export type Assessment = {
-  verdict: Verdict; action: Action; evidence: Observation[];
+  verdict: Verdict; action: Action; evidence: Observation[]; verifiedUntil?:number;
   coverage: Record<string, Coverage>; domain?: string; model?: { evidenceIds: string[]; action: Action };
 };
 export type Reputation = {state: Coverage; match: boolean; expiresAt?:number};
@@ -215,6 +215,8 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
     : results.length && results.every(({result})=>result.state==='observed'
       &&(!result.match||activeReputationMatch(result,decidedAt))) ? 'observed' : 'unavailable';
   const confirmed = results.filter(x => activeReputationMatch(x.result,decidedAt));
+  const verificationDeadlines=confirmed.flatMap(({result})=>result.expiresAt===undefined?[]:[result.expiresAt]);
+  const verifiedUntil=verificationDeadlines.length?Math.min(...verificationDeadlines):undefined;
   for (const {target} of confirmed) add('verified_url', 'url', `A verified threat rule matches a URL on ${target.domain}.`);
   const messageContext = !website || request.sensitiveForm;
   const finding = (messageContext && ((account && (brandMismatch || mismatch || labelMismatch || pressure))
@@ -229,5 +231,5 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
     : insufficient ? 'unable_to_assess' : 'no_clear_indicators';
   const action: Action = verdict === 'verified_threat' ? 'avoid_destination' : finding && (payment || change) ? 'verify_payment'
     : verdict === 'unable_to_assess' || verdict === 'no_clear_indicators' ? 'review_coverage' : 'verify_independently';
-  return {verdict, action, evidence, coverage, domain: confirmed[0]?.target.domain ?? primary?.domain};
+  return {verdict, action, evidence, coverage, verifiedUntil, domain: confirmed[0]?.target.domain ?? primary?.domain};
 }
