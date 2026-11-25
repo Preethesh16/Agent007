@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, cp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
@@ -75,6 +75,8 @@ function holdModelReply(){
 }
 const fixturePath=join(temporary,'signed-policy.json');
 await writeFile(fixturePath,JSON.stringify(envelope));
+const executablePath=process.env.AGENT007_PACKAGED_EXECUTABLE;
+const browserNativeTest=process.platform==='linux'&&!!executablePath;
 let electron,browser;
 try {
   execFileSync(process.execPath,['scripts/build.mjs'],{env:process.env,stdio:'inherit'});
@@ -87,6 +89,10 @@ try {
       const manifest=JSON.parse(await readFile(manifestPath,'utf8'));
       // Pre-grant host permissions in the isolated profile to exercise the worker's background path.
       manifest.host_permissions=manifest.optional_host_permissions;
+      if(browserNativeTest){
+        manifest.permissions.push('nativeMessaging');
+        manifest.optional_permissions=manifest.optional_permissions.filter(value=>value!=='nativeMessaging');
+      }
       await writeFile(manifestPath,JSON.stringify(manifest));
       await execBrowser(extension,manifest.background.service_worker);
     };
@@ -97,7 +103,9 @@ try {
     execFileSync(process.execPath,['scripts/build.mjs'],{env:{...process.env,AGENT007_POLICY_KEY:key},stdio:'inherit'});
     const workerCode=await readFile('dist/extension/'+name,'utf8');
     await writeFile(builtWorker,workerCode);
-    browser=await chromium.launchPersistentContext(join(temporary,'chrome'),{channel:'chromium',headless:true,
+    const profile=join(temporary,'chrome');
+    browser=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,
+      env:{...process.env,AGENT007_OLLAMA_PORT:String(server.address().port)},
       args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
     const worker=browser.serviceWorkers()[0]??await browser.waitForEvent('serviceworker');
     const id=new URL(worker.url()).hostname;
@@ -107,6 +115,34 @@ try {
     await popup.locator('#text').fill('Urgent! Demo Bank, verify your account immediately at https://lookalike.example/');
     await popup.locator('#scan').click();
     await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
+    if(browserNativeTest){
+      const registration=join(profile,'NativeMessagingHosts');
+      await mkdir(registration,{recursive:true});
+      let nativePath=executablePath;
+      if(process.env.CI){
+        // The hosted runner lacks Electron's namespace sandbox. This native host opens no renderer.
+        nativePath=join(temporary,'agent007-native');
+        const quoted=executablePath.replaceAll("'", "'\\''");
+        await writeFile(nativePath,`#!/bin/sh\nexec '${quoted}' --no-sandbox "$@"\n`,{mode:0o700});
+      }
+      const manifest=execFileSync(process.execPath,['scripts/native-host-manifest.mjs',id,nativePath]);
+      await writeFile(join(registration,'org.agent007.model.json'),manifest);
+      await popup.locator('#kind').selectOption('email');
+      await popup.locator('#text').fill('Urgent. Please update the bank account details for your next payment. fixture-secret-740');
+      await popup.locator('#scan').click();
+      const explain=popup.getByRole('button',{name:'Explain with desktop model'});
+      await explain.waitFor();
+      assert.equal(await popup.locator('#result > ul > li').count(),2);
+      await explain.click();
+      await explain.waitFor({state:'detached',timeout:8000}).catch(async error=>{
+        throw new Error('Expected explanation through the browser native host. Status: '
+          +await popup.locator('#status').textContent(),{cause:error});
+      });
+      assert.equal(await popup.locator('#result > ul > li').count(),1);
+      assert.match(await popup.locator('#result > ul > li').textContent(),/new payment instructions/);
+      await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
+      console.log('Browser native messaging passed: registered packaged host, coded evidence and preserved verdict.');
+    }
     await popup.locator('#policy-file').setInputFiles(fixturePath);
     await popup.getByText(/signed policy loaded/).waitFor();
     await popup.locator('#background').check();
@@ -166,7 +202,6 @@ try {
     console.log('Browser smoke passed: scan, signed URL block, advisory page warning, dismiss, pause and browser mail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
-    const executablePath=process.env.AGENT007_PACKAGED_EXECUTABLE;
     const args=[...(executablePath?[]:[resolve('.')]),'--user-data-dir='+join(temporary,'electron'),'--disable-gpu'];
     if(process.platform==='linux') args.push('--ozone-platform=x11');
     const nativeStatus=join(temporary,'os-status.json');

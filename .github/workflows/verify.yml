@@ -75,7 +75,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: xvfb-run -a npm run smoke
+      - run: npm run package:desktop
+      - run: AGENT007_PACKAGED_EXECUTABLE="$PWD/dist/packaged/Agent007-linux-x64/Agent007" xvfb-run -a npm run smoke
       - run: sudo apt-get install -y nftables
       - name: Verify the Linux service definition
         run: |
