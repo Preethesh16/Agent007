@@ -13,7 +13,7 @@ npm ci
 npm start
 ```
 
-Agent007 opens as a small, always-on-top raccoon in the lower-right corner. Click it to check a pasted or dropped link, message, email text, or original `.eml` file. **Full scanner** opens the detailed controls, including optional model explanations, signed policy and **Check and open**. That action requires confirmation and suppresses opening for an exact verified match.
+Agent007 opens as a small raccoon in the lower-right corner on X11. Click it to check a pasted or dropped link, message, email text, or original `.eml` file. **Full scanner** opens the detailed controls, including optional model explanations, signed policy and **Check and open**. That action requires confirmation and suppresses opening for an exact verified match. On a Linux Wayland desktop with XWayland available, launch with `--ozone-platform=x11` for the floating-window path. The compositor controls stacking and workspace visibility. [Electron window behavior](https://www.electronjs.org/docs/latest/api/browser-window)
 
 ### Current page and chat alerts
 

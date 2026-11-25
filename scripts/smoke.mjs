@@ -233,12 +233,13 @@ try {
       const chat='https://web.whatsapp.com/';
       await browser.route(chat+'**',route=>route.fulfill({contentType:'text/html',body:
         '<main id="main"><article data-pre-plain-text="private sender metadata"><div class="selectable-text">'
-        +'Urgent: Your bank account is blocked. Verify your account at https://demobank-verify.example/login.'
+        +'<a href="https://different.example/session">https://demobank.example/login</a>'
         +'</div></article></main>'}));
       await page.goto(chat);
       await page.bringToFront();
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:12_000});
-      assert.doesNotMatch(await pet.locator('#notice').textContent(),/private sender metadata|demobank-verify\.example/);
+      assert.match(await pet.locator('#notice').textContent(),/link label and destination disagree/);
+      assert.doesNotMatch(await pet.locator('#notice').textContent(),/private sender metadata|different\.example|demobank\.example/);
       const messages='https://messages.google.com/web/conversations/fixture';
       await browser.route('https://messages.google.com/**',route=>route.fulfill({contentType:'text/html',body:
         '<mws-message-wrapper><mws-message-part><div class="text-msg">'

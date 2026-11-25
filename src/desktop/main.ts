@@ -112,7 +112,12 @@ function positionCompanion() {
   companion.setBounds({x:x+Math.max(0,width-w-16),y:y+Math.max(0,height-h-14),width:w,height:h});
 }
 function showCompanion() {
-  if(companion&&!companion.isDestroyed()){companion.showInactive();return;}
+  const show=(target:BrowserWindow)=>{
+    if(process.platform==='linux'&&process.env.XDG_SESSION_TYPE==='wayland'
+      &&app.commandLine.getSwitchValue('ozone-platform')!=='x11') target.show();
+    else target.showInactive();
+  };
+  if(companion&&!companion.isDestroyed()){show(companion);return;}
   expanded=false;
   const area=screen.getPrimaryDisplay().workArea;
   companion=new BrowserWindow({x:area.x+area.width-92,y:area.y+area.height-90,width:76,height:76,
@@ -131,7 +136,7 @@ function showCompanion() {
     captureSession=new AbortController();
     permit({video:target});
   });
-  companion.once('ready-to-show',()=>{positionCompanion();companion?.showInactive();});
+  companion.once('ready-to-show',()=>{positionCompanion();if(companion) show(companion);});
   void companion.loadFile(join(__dirname,'companion.html'));
 }
 function companionSender(event:Electron.IpcMainInvokeEvent){

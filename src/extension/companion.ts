@@ -34,13 +34,13 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
       const snapshot=execution?.result;
       if(!snapshot||port!==link||!connected) return;
       if(lastDocument!==execution.documentId){lastDocument=execution.documentId;scans.clear();}
-      for(const text of snapshot.messages){
-        const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))).join(',');
+      for(const message of snapshot.messages){
+        const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(message))))).join(',');
         if(scans.has(digest)) continue;
         if(scans.size>=64) scans.delete(scans.values().next().value!);
         scans.add(digest);
-        const assessment=await scan({kind:'sms',text});
-        if(!['verified_threat','suspicious'].includes(assessment.verdict)&&!/https?:\/\//i.test(text)) continue;
+        const assessment=await scan({kind:'sms',...message});
+        if(!['verified_threat','suspicious'].includes(assessment.verdict)&&!message.links.length&&!/https?:\/\//i.test(message.text)) continue;
         if(port!==link||!connected||!(await chrome.storage.local.get('chatWatch')).chatWatch
           ||!await chrome.permissions.contains({origins:chatOrigins})) return;
         if((await active())?.id!==tab.id) return;
