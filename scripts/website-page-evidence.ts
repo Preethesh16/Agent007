@@ -1,0 +1,71 @@
+import {parse} from 'parse5';
+import {MAX_TEXT,MAX_URL,type ScanRequest} from '../src/core/scan';
+
+type Node={nodeName:string;value?:string;attrs?:{name:string;value:string}[];childNodes?:Node[]};
+type Control={node:Node;form?:Node};
+const inert=new Set(['script','style','template','noscript','iframe','svg']);
+const attribute=(node:Node,name:string)=>node.attrs?.find(item=>item.name===name)?.value;
+const concealed=(node:Node)=>attribute(node,'hidden')!==undefined
+  || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0)(?:\s*!important)?\s*(?:;|$)/i.test(attribute(node,'style')??'');
+const autocomplete=new Set(['one-time-code','cc-number','current-password']);
+
+// Project passive HTML into the nearest static equivalent of the live website request.
+export function projectWebsite(url:string,html:string):ScanRequest {
+  const tree=parse(html,{scriptingEnabled:true}) as Node;
+  const stack:Control[]=[{node:tree}];
+  const forms=new Map<string,Node>();
+  const fields:Control[]=[];
+  const submitted:Control[]=[];
+  const text:string[]=[];
+  let characters=0;
+  let base=url;
+  let baseSeen=false;
+  while(stack.length){
+    const next=stack.pop()!;
+    const {node}=next;
+    if(inert.has(node.nodeName)||concealed(node)) continue;
+    let form=next.form;
+    if(node.nodeName==='base'&&!baseSeen){
+      const href=attribute(node,'href');
+      if(href!==undefined){
+        baseSeen=true;
+        try {base=new URL(href,url).href;} catch {/* Unresolvable base. */}
+      }
+    }
+    if(node.nodeName==='form'){
+      form=node;
+      const id=attribute(node,'id');
+      if(id&&!forms.has(id)) forms.set(id,node);
+    }
+    if(node.nodeName==='#text'&&node.value&&characters<MAX_TEXT){
+      const visible=node.value.trim().slice(0,MAX_TEXT-characters);
+      if(visible){text.push(visible);characters+=visible.length+1;}
+    }
+    const type=attribute(node,'type')?.toLowerCase();
+    if(node.nodeName==='input'&&type!=='hidden'&&attribute(node,'disabled')===undefined
+      &&(type==='password'||autocomplete.has(attribute(node,'autocomplete')?.toLowerCase()??''))) fields.push({node,form});
+    if((node.nodeName==='button'&&(!type||type==='submit')||node.nodeName==='input'&&(type==='submit'||type==='image'))
+      &&attribute(node,'disabled')===undefined&&attribute(node,'formaction')!==undefined) submitted.push({node,form});
+    for(let i=(node.childNodes?.length??0)-1;i>=0;i--) stack.push({node:node.childNodes![i],form});
+  }
+  const owner=(control:Control)=>{
+    const id=attribute(control.node,'form');
+    return id===undefined?control.form:forms.get(id);
+  };
+  const observedForms=new Set(fields.slice(0,8).map(owner).filter(form=>form!==undefined));
+  const formActions=new Set<string>();
+  const add=(node:Node,name:string)=>{
+    if(formActions.size>=8) return;
+    const raw=attribute(node,name)?.trim();
+    try {
+      const target=raw?new URL(raw,base).href:url;
+      if(target.length<=MAX_URL) formActions.add(target);
+    } catch { /* Unresolvable form action. */ }
+  };
+  for(const form of observedForms) add(form,'action');
+  for(const control of submitted){
+    const form=owner(control);
+    if(form&&observedForms.has(form)) add(control.node,'formaction');
+  }
+  return {kind:'website',url,text:text.join(' ').slice(0,MAX_TEXT),formActions:[...formActions],sensitiveForm:!!fields.length};
+}

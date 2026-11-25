@@ -6,30 +6,38 @@ import json
 import zipfile
 
 
-def phiusiil(path):
+def phiusiil(path, with_html):
+    if with_html:
+        raise ValueError("Use the original page snapshots for the website experiment")
     with zipfile.ZipFile(path) as archive:
         with archive.open("PhiUSIIL_Phishing_URL_Dataset.csv") as raw:
             for item in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig")):
                 if item["label"] not in {"0", "1"}:
                     raise ValueError("Unexpected PhiUSIIL label")
-                yield item["URL"], item["label"] == "0"
+                yield {"url": item["URL"], "fraud": item["label"] == "0"}
 
 
-def phreshphish(path):
+def phreshphish(path, with_html):
     import pyarrow.parquet as pq
 
-    for batch in pq.ParquetFile(path).iter_batches(columns=["url", "label"]):
-        for url, label in zip(batch.column(0).to_pylist(), batch.column(1).to_pylist()):
-            if label not in {"benign", "phish"}:
+    columns = ["url", "label", "html"] if with_html else ["url", "label"]
+    for batch in pq.ParquetFile(path).iter_batches(batch_size=256, columns=columns):
+        for item in batch.to_pylist():
+            if item["label"] not in {"benign", "phish"}:
                 raise ValueError("Unexpected PhreshPhish label")
-            yield url, label == "phish"
+            output = {"url": item["url"], "fraud": item["label"] == "phish"}
+            if with_html:
+                html = item["html"] or ""
+                output.update(html=html[:262144], clipped=len(html) > 262144)
+            yield output
 
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("source", choices=("phiusiil", "phreshphish"))
 parser.add_argument("archives", nargs="+")
+parser.add_argument("--with-html", action="store_true", help="include bounded static HTML for the website experiment")
 args = parser.parse_args()
 for archive in args.archives:
     read = phiusiil if args.source == "phiusiil" else phreshphish
-    for url, fraud in read(archive):
-        print(json.dumps({"url": url, "fraud": fraud}, ensure_ascii=True))
+    for item in read(archive, args.with_html):
+        print(json.dumps(item, ensure_ascii=True))

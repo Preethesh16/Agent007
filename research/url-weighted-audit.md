@@ -28,7 +28,17 @@ The [PhreshPhish weights](url-weights-phresh.json) are an experimental detector 
 
 PhishIntention combines brand identity and credential intent because visual similarity alone can produce false alerts. PhishLLM verifies brand-domain claims separately from its model output. PhishIntentionLLM's intent labels distinguish credentials, payments, downloads and personal information. Those labels can guide a website evidence rubric, though screenshot classifications do not validate Agent007's URL-only score. [PhishIntention](https://www.usenix.org/conference/usenixsecurity22/presentation/liu-ruofan) · [PhishLLM](https://www.usenix.org/conference/usenixsecurity24/presentation/liu-ruofan) · [PhishIntentionLLM on alphaXiv](https://www.alphaxiv.org/abs/2507.15419v1)
 
-The next controlled comparison should score URL structure alongside observed brand, sensitive fields, effective form destinations and documented provider relationships. Use genuine login and payment pages as negatives, include landing pages with missing signals and hold back newer campaigns and domains. For messages, calibrate for independent email and SMS corpora with language and campaign controls. For an LLM, compare its structured explanations with the existing Qwen3 baseline using evidence citation, action agreement, privacy and latency. Keep reputation verification and enforcement independent of learned scores and explanations.
+A second experiment compared URL-only weights with weights that also used the detector's branded-page, sensitive-field, cross-domain form and account or payment observations. It used the same fitting and calibration records for both models from PhreshPhish `train-000` and `train-004`. The later evaluation used `test-000`, excluding development domains. HTML was parsed without rendering or fetching resources. The static projection ignores scripts, nested frames and explicit hidden elements, captures submitter action overrides and leaves input values out of the evidence. It cannot resolve computed CSS or JavaScript-rendered forms. Each HTML input was capped at 262,144 characters.
+
+| Later sample | Legitimate URLs warned | Phishing URLs warned |
+| --- | ---: | ---: |
+| Existing website rules on static projections | 0/368 | 6/435 (1.38%) |
+| Weighted URL-only control | 0/368 | 105/435 (24.14%) |
+| Weighted URL and static page evidence | 0/368 | 108/435 (24.83%) |
+
+Page evidence gained three detections on net over the URL-only control. The 95% upper false-warning bound for zero of 368 was 1.03%, so this trial did not prove the 1% gate. The page-weighted source holdout also missed that confidence bound, with 3 of 855 legitimate warnings and a 1.026% upper limit. In the later sample, 196 of 803 snapshots were clipped, and 76 showed a sensitive field, three showed a cross-domain form, and one mentioned a configured brand. This sample provides little evidence about regional brand and provider accuracy.
+
+Collect more genuine login and payment pages, including documented provider flows, and retain newer campaigns and domains for a rendered-browser test. For messages, calibrate on independent email and SMS corpora with language and campaign controls. For an LLM, compare its structured explanations with the existing Qwen3 baseline using evidence citation, action agreement, privacy and latency. Keep reputation verification and enforcement independent of learned scores and explanations.
 
 ## Reproduce
 
@@ -44,3 +54,5 @@ npx tsx scripts/experiment-url-score.ts /path/to/development.jsonl /path/to/phiu
 ```
 
 Install PyArrow in the research Python environment to read Parquet. Network acquisition can download full Parquet shards or fetch only the two named columns from the pinned release. The scripts emit aggregate scores and coefficients without raw URLs.
+
+For the static-page comparison, use the full Parquet shards and regenerate both inputs with `--with-html`. Run the experiment with `--website` for the combined score and omit the flag for the URL-only control. [Pinned dataset files](https://huggingface.co/datasets/phreshphish/phreshphish/tree/eca603e0ecd4f698f8d4d226c088659e72681239/data)

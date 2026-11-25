@@ -3,12 +3,16 @@ import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { isIP } from 'node:net';
 import { assess, parseTarget } from '../src/core/scan';
+import { projectWebsite } from './website-page-evidence';
 
+const websiteMode=process.argv.includes('--website');
+const pageProperties=['sensitive_form','form_destination','claimed_brand','brand_mismatch','account_request','payment_request'];
 const names=['url length','host length','subdomains','literal IP','plain HTTP','IDN prefix',
   'host digit','path depth','query fields','encoded characters','sensitive route'];
+if(websiteMode) names.push(...pageProperties);
 const warningBudget=.01;
 const sigmoid=(n:number)=>1/(1+Math.exp(-n));
-type Row={url:string;domain:string;fraud:boolean;features:number[]};
+type Row={url:string;domain:string;fraud:boolean;features:number[];siteBaseline?:boolean;clipped?:boolean};
 
 async function read(path:string){
   const unique=new Map<string,Row>();
@@ -16,8 +20,9 @@ async function read(path:string){
   let unsupported=0,duplicates=0;
   const lines=createInterface({input:createReadStream(path),crlfDelay:Infinity});
   for await(const line of lines){
-    const input=JSON.parse(line) as {url:unknown;fraud:unknown};
-    if(typeof input.url!=='string'||typeof input.fraud!=='boolean') throw new Error('Invalid URL evaluation record.');
+    let input:{url:unknown;fraud:unknown;html?:unknown;clipped?:unknown};
+    try {input=JSON.parse(line);} catch {throw new Error('Invalid JSON in the URL evaluation corpus.');}
+    if(!input||typeof input.url!=='string'||typeof input.fraud!=='boolean') throw new Error('Invalid URL evaluation record.');
     const target=parseTarget(input.url);
     if(!target){unsupported++;continue;}
     const old=unique.get(target.url);
@@ -40,7 +45,16 @@ async function read(path:string){
       Math.min((url.href.match(/%[a-f0-9]{2}/gi)??[]).length,16)/16,
       +/(?:^|[./_-])(?:login|signin|verify|kyc|password|payment)(?=$|[./_-])/i.test(host+'/'+url.pathname),
     ];
-    unique.set(target.url,{url:target.url,domain:target.domain,fraud:input.fraud,features});
+    const row:Row={url:target.url,domain:target.domain,fraud:input.fraud,features};
+    if(websiteMode){
+      if(typeof input.html!=='string') throw new Error('Website mode requires HTML projections.');
+      const result=await assess(projectWebsite(row.url,input.html.slice(0,262144)));
+      const observations=new Set(result.evidence.map(item=>item.code));
+      features.push(...pageProperties.map(code=>Number(observations.has(code))));
+      row.siteBaseline=result.verdict==='suspicious';
+      row.clipped=input.clipped===true||input.html.length>262144;
+    }
+    unique.set(target.url,row);
   }
   for(const url of conflicts) unique.delete(url);
   return {rows:[...unique.values()],excluded:{unsupported,duplicates,conflictingUrls:conflicts.size}};
@@ -97,7 +111,7 @@ function rate(hits:number,total:number){
 async function report(rows:Row[],warn:(row:Row)=>boolean){
   let fraud=0,benign=0,modelFraud=0,modelBenign=0,baselineFraud=0,baselineBenign=0;
   for(const row of rows){
-    const baseline=(await assess({kind:'url',url:row.url})).verdict==='suspicious';
+    const baseline=row.siteBaseline??((await assess({kind:'url',url:row.url})).verdict==='suspicious');
     const candidate=warn(row);
     if(row.fraud){
       fraud++;modelFraud+=Number(candidate);baselineFraud+=Number(baseline);
@@ -111,15 +125,18 @@ async function report(rows:Row[],warn:(row:Row)=>boolean){
   const prior=.001;
   const numerator=(recall.rate??0)*prior;
   const denominator=numerator+(falseWarning.rate??0)*(1-prior);
-  return {domains:new Set(rows.map(row=>row.domain)).size,weighted:{falseWarning,recall,
+  return {domains:new Set(rows.map(row=>row.domain)).size,
+    staticPage:websiteMode?{clipped:rows.filter(row=>row.clipped).length,
+      observed:pageProperties.map(code=>({code,count:rows.filter(row=>row.features[names.indexOf(code)]===1).length}))}:undefined,
+    weighted:{falseWarning,recall,
       projectedPrecisionAtPointOnePercent:denominator?numerator/denominator:null},
     shipped:{falseWarning:rate(baselineBenign,benign),recall:rate(baselineFraud,fraud)},
     recallImprovement:improvement,passesObservedPolicy:!!falseWarning.interval95&&falseWarning.interval95[1]<=warningBudget
       &&improvement!==null&&improvement>=.10};
 }
 
-const [source,external]=process.argv.slice(2);
-if(!source) throw new Error('Usage: tsx scripts/experiment-url-score.ts TRAINING_CORPUS_JSONL [INDEPENDENT_HOLDOUT_JSONL]');
+const [source,external]=process.argv.slice(2).filter(arg=>arg!=='--website');
+if(!source) throw new Error('Usage: tsx scripts/experiment-url-score.ts [--website] TRAINING_CORPUS_JSONL [INDEPENDENT_HOLDOUT_JSONL]');
 const input=await read(source);
 const groups:Row[][]=[[],[],[]];
 for(const row of input.rows) groups[split(row.domain)].push(row);
@@ -138,7 +155,7 @@ if(external){
   transfer={excluded:{...independent.excluded,domainOverlap:independent.rows.length-unseen.length},result:await report(unseen,warn)};
 }
 console.log(JSON.stringify({
-  method:'55 fixed batch-gradient epochs, 11 URL-only features, frozen domain-grouped calibration',
+  method:'55 fixed batch-gradient epochs, '+(websiteMode?'URL and static page evidence':'11 URL-only features')+', frozen domain-grouped calibration',
   configuration:{threshold,warningBudget,intercept:model.intercept,
     features:names.map((name,i)=>({name,weight:model.weights[i],mean:model.means[i],scale:model.scales[i]}))},
   excluded:input.excluded,counts:{training:training.length,calibration:calibration.length,holdout:holdout.length},

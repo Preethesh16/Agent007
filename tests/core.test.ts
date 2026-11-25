@@ -5,6 +5,7 @@ import { assess, isScanRequest, parseTarget, type ScanRequest } from '../src/cor
 import { parseEmail } from '../src/core/email';
 import { codedAssessment, explainLocally, modelPreview, validateModel } from '../src/core/model';
 import { exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../src/core/policy';
+import { projectWebsite } from '../scripts/website-page-evidence';
 
 const fixture = 'https://verify.example/secure?case=1';
 const noMatch = () => ({state:'observed' as const,match:false});
@@ -50,6 +51,19 @@ test('website checks distinguish official banking domains, delegated forms, and 
   });
   assert.equal(article.verdict,'no_clear_indicators');
   assert.deepEqual(consulted,['https://news.example/article']);
+});
+test('offline website projection excludes hidden fields and observes external submit overrides',async()=>{
+  const request=projectWebsite('https://demobank.example/login',
+    '<title>Demo Bank</title><base href="https://demobank.example/forms/">'
+    +'<script>PRIVATE_FIXTURE_SCRIPT</script><form id="login" action="submit">'
+    +'<input type="password" value="PRIVATE_FIXTURE_PASSWORD"></form>'
+    +'<button form="login" formaction="https://different.example/submit">Continue</button>'
+    +'<div hidden><form action="https://hidden.example/"><input type="password"></form></div>');
+  assert.doesNotMatch(JSON.stringify(request),/PRIVATE_FIXTURE|hidden\.example/);
+  assert.deepEqual(request.formActions,['https://demobank.example/forms/submit','https://different.example/submit']);
+  assert.equal((await assess(request,noMatch)).verdict,'suspicious');
+  const story=projectWebsite('https://news.example/story','<form><input type="password" disabled></form>');
+  assert.equal(story.sensitiveForm,false);
 });
 test('standalone credential safety advice does not hide a separate request for the code',async()=>{
   const advisory='Do not share your account password or OTP. Our bank will never ask.';
