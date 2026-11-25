@@ -5,6 +5,7 @@ await Promise.all(['desktop','extension','native'].map(dir=>mkdir('dist/'+dir,{r
 const common={bundle:true,logLevel:'warning',target:'es2022'};
 await Promise.all([
   build({...common,entryPoints:['src/desktop/main.ts'],outfile:'dist/desktop/main.cjs',platform:'node',format:'cjs',external:['electron']}),
+  build({...common,entryPoints:['src/desktop/windows-filter.ts'],outfile:'dist/native/windows-filter.cjs',platform:'node',format:'cjs'}),
   build({...common,entryPoints:['src/desktop/linux-filter.ts'],outfile:'dist/native/linux-filter.cjs',platform:'node',format:'cjs'}),
   build({...common,entryPoints:['src/desktop/preload.ts'],outfile:'dist/desktop/preload.cjs',platform:'node',format:'cjs',external:['electron']}),
   build({...common,entryPoints:['src/desktop/view.ts'],outfile:'dist/desktop/view.js',platform:'browser'}),

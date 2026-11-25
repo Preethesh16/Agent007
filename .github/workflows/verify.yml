@@ -18,6 +18,31 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm audit --audit-level=high
+  compile-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Windows WFP adapter
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installerswhere.exe"
+          $vs = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64'
+          New-Item -ItemType Directory -Force dist/native | Out-Null
+          cl /nologo /EHsc /std:c++17 native/windows/wfp.cpp /Fe:dist/native/agent007-wfp.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile macOS Network Extension and manager
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist/native
+          xcrun swiftc -module-name Agent007Filter native/macos/EndpointSnapshot.swift native/macos/FilterDataProvider.swift native/macos/provider/main.swift -o dist/native/Agent007NetworkFilter
+          xcrun swiftc native/macos/EndpointSnapshot.swift native/macos/manager/main.swift -o dist/native/Agent007NetworkManager
   smoke:
     runs-on: ubuntu-24.04
     steps:

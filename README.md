@@ -46,3 +46,8 @@ The desktop smoke needs a display, for example Xvfb on Linux. The native smoke u
 ## Pilot status
 
 The desktop/browser app, signed fixture policy and Linux adapter support controlled pilot development. Hosted threat intelligence, calibrated multilingual ML, cloud consent workflow, and a current real-world evaluation corpus require additional integration and validation. Real Gmail and Outlook layouts should be checked with consenting test accounts. The application never fetches arbitrary destinations to score a selected URL.
+
+### Windows and macOS adapter source
+
+- Windows uses the MSVC-built `native/windows/wfp.cpp` helper with WFP ALE filters in a dynamic session. Build it as `dist/native/agent007-wfp.exe`. An administrator can run `node dist/native/windows-filter.cjs SIGNED_POLICY` from a secured install directory after configuring the trusted key. The supervisor verifies policy and sends leased IP endpoints through the helper's private inherited pipe. Stopping the supervisor closes the WFP session. Validate on an approved clean Windows machine before distribution.
+- macOS includes a Swift Network Extension provider and a separate manager for system approval, signed policy import and pause. `node native/macos/package.mjs` requires a macOS build machine, a Developer ID application signing identity, a Team ID, a bundle ID, matching app-group and content-filter entitlements in provisioning profiles for both bundles, and the Ed25519 public key. Use the variables listed in the packaging script. Notarize and deploy on a clean test Mac, then verify system approval, expiry and pause. The repository's macOS job compiles the components without signing.
