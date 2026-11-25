@@ -11,7 +11,21 @@ import electronPath from 'electron';
 
 const temporary = await mkdtemp(join(tmpdir(),'agent007-smoke-'));
 let heldReview;
+let heldReputation;
 const server = createServer(async (req,res)=>{
+  if(req.method==='POST'&&req.url==='/v1/uris:search'){
+    const chunks=[];
+    for await(const chunk of req) chunks.push(chunk);
+    const {uri}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const pending=heldReputation;
+    if(pending?.url===uri){
+      heldReputation=undefined;
+      pending.arrived();
+      await pending.release;
+    }
+    res.writeHead(200,{'content-type':'application/json'}).end('{}');
+    return;
+  }
   if(req.method==='POST'&&req.url==='/api/chat') {
     const chunks=[];
     for await(const chunk of req) chunks.push(chunk);
@@ -57,21 +71,24 @@ await new Promise((done,reject)=>{
 });
 const origin='http://127.0.0.1:'+server.address().port;
 const url=origin+'/verified';
+const raceUrl=origin+'/verified-during-confirmation';
 const expiresAt=Date.now()+180_000;
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
 const key=publicKey.export({type:'spki',format:'der'}).toString('base64');
 const raw=Buffer.from(JSON.stringify({version:1,expiresAt,rules:[{kind:'url',target:url,expiresAt,source:'local smoke fixture'}]}));
 const envelope={payload:raw.toString('base64'),signature:sign(null,raw,privateKey).toString('base64')};
-function holdModelReply(){
+function holdFixtureReply(reputationUrl){
   let arrived,release;
   const response=new Promise(resolve=>{release=resolve;});
   const received=new Promise(resolve=>{arrived=resolve;});
-  heldReview={arrived,release:response};
+  const fixture={arrived,release:response};
+  if(reputationUrl) heldReputation={...fixture,url:reputationUrl};
+  else heldReview=fixture;
   return {received:async()=>{
     let timeout;
     try {
       await Promise.race([received,new Promise((_,reject)=>{
-        timeout=setTimeout(()=>reject(new Error('Local model did not request a detector review.')),2500);
+        timeout=setTimeout(()=>reject(new Error('Agent007 did not request the held fixture.')),2500);
       })]);
     } finally {clearTimeout(timeout);}
   },release};
@@ -178,7 +195,7 @@ try {
       assert.match(await popup.locator('#result > ul > li').textContent(),/new payment instructions/);
       await popup.getByText('Model reviewed the highlighted findings.').waitFor();
       await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
-      const obsolete=holdModelReply();
+      const obsolete=holdFixtureReply();
       try {
         await popup.locator('#scan').click();
         await explain.click();
@@ -351,7 +368,8 @@ try {
     await writeFile(nativeStatus,JSON.stringify({schema:1,platform:process.platform,state:'active',
       reportedAt,validUntil:reportedAt+25_000}));
     electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key,
-      AGENT007_NATIVE_STATUS_FILE:nativeStatus,AGENT007_OLLAMA_PORT:String(server.address().port)}});
+      AGENT007_NATIVE_STATUS_FILE:nativeStatus,AGENT007_OLLAMA_PORT:String(server.address().port),
+      AGENT007_WEB_RISK_PORT:String(server.address().port)}});
     const win=await electron.firstWindow();
     if(process.platform!=='darwin') {
       await win.getByText('OS filter recently reported active endpoint rules.').waitFor();
@@ -376,7 +394,7 @@ try {
       assert.match(await win.locator('#local-explanation-status').textContent(),/Reviewing evidence/);
       await win.getByRole('heading',{name:/Suspicious/}).waitFor();
     };
-    const review=holdModelReply();
+    const review=holdFixtureReply();
     try {
       await explainPayment();
       await review.received();
@@ -387,7 +405,7 @@ try {
       assert.match(await win.locator('#result > ul > li').textContent(),/new payment instructions/);
       await win.getByText('Model reviewed the highlighted findings.').waitFor();
     } finally {review.release();heldReview=undefined;}
-    const superseded=holdModelReply();
+    const superseded=holdFixtureReply();
     try {
       await explainPayment();
       await superseded.received();
@@ -413,7 +431,64 @@ try {
     await win.locator('#check-open').click();
     await win.getByRole('heading',{name:/Suspicious/}).waitFor();
     await win.getByRole('button',{name:'Confirm and open'}).waitFor();
-    console.log('Desktop smoke passed: immediate scan, late model reply isolation, signed policy import and verified Check and open.');
+    await electron.evaluate(({shell})=>{
+      globalThis.agent007OpenedUrls=[];
+      shell.openExternal=async target=>{globalThis.agent007OpenedUrls.push(target);};
+    });
+    const policyUpdate=join(temporary,'updated-policy.json');
+    const writeUpdate=async(version,additional=[])=>{
+      const base=JSON.parse(raw.toString());
+      const updated=Buffer.from(JSON.stringify({...base,version,rules:[
+        ...base.rules,...[raceUrl,...additional].map(target=>({
+          kind:'url',target,expiresAt,source:'local policy race fixture',
+        })),
+      ]}));
+      await writeFile(policyUpdate,JSON.stringify({payload:updated.toString('base64'),
+        signature:sign(null,updated,privateKey).toString('base64')}));
+    };
+    await writeUpdate(2);
+    await electron.evaluate(({dialog},path)=>{
+      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]});
+    },policyUpdate);
+    await win.locator('#text').fill(raceUrl);
+    await win.locator('#check-open').click();
+    const confirm=win.getByRole('button',{name:'Confirm and open'});
+    await confirm.waitFor();
+    const raced=holdFixtureReply(raceUrl);
+    try{
+      await confirm.click();
+      await raced.received();
+      assert.equal(await win.evaluate(()=>window.agent007.loadPolicy()),'updated-policy.json');
+      raced.release();
+      await win.getByText(/Destination blocked by a verified rule/).waitFor({timeout:5000});
+      assert.deepEqual(await electron.evaluate(()=>globalThis.agent007OpenedUrls),[]);
+    } finally {raced.release();heldReputation=undefined;}
+    await writeUpdate(3);
+    const imports=await win.evaluate(()=>Promise.allSettled([window.agent007.loadPolicy(),window.agent007.loadPolicy()]));
+    assert.deepEqual(imports.map(result=>result.status).sort(),['fulfilled','rejected']);
+    const scanRaceUrl=origin+'/verified-during-scan';
+    await writeUpdate(4,[scanRaceUrl]);
+    const heldScan=holdFixtureReply(scanRaceUrl);
+    const pendingScan=win.evaluate(target=>window.agent007.checkOpen(target),scanRaceUrl);
+    try{
+      await heldScan.received();
+      await win.evaluate(()=>window.agent007.loadPolicy());
+      heldScan.release();
+      const result=await pendingScan;
+      assert.equal(result.assessment.verdict,'verified_threat');
+      assert.equal(result.code,undefined);
+    } finally {
+      heldScan.release();
+      heldReputation=undefined;
+      await pendingScan.catch(()=>{});
+    }
+    const allowed=origin+'/confirmed-benign';
+    await win.evaluate(async target=>{
+      const {code}=await window.agent007.checkOpen(target);
+      await window.agent007.open(code);
+    },allowed);
+    assert.deepEqual(await electron.evaluate(()=>globalThis.agent007OpenedUrls),[allowed]);
+    console.log('Desktop smoke passed: immediate scan, late model reply isolation, serialized policy imports and verified Check and open.');
     await electron.close(); electron=undefined;
     electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key}});
     const relaunched=await electron.firstWindow();

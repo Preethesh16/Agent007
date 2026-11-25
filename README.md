@@ -15,6 +15,8 @@ npm start
 
 Choose an input type and paste a message or URL. Open an original `.eml` for its sender, reply address, actual HTML links and supported attachment metadata. On a URL, **Check and open** requires confirmation and suppresses opening for an exact verified match. The URL detector can warn about a known brand lookalike when another signal supports the finding, such as sign-in wording in the URL. Verified rule matches drive blocking.
 
+The desktop applies one signed policy update at a time and checks the active policy again before opening a confirmed URL. A newer policy can block a destination while the optional reputation lookup is in progress.
+
 The generic **Message** input and browser text selections use the same rule-based checks for credential requests, family contact changes, delivery problems and similar message cues. The experimental text classifier runs when you choose **SMS**.
 
 For Chrome or Edge, run `npm run build`, enable developer mode in the browser’s extensions manager and load `dist/extension` unpacked. Use **Ask Agent007** from the context menu, or open the toolbar popup to check the current page or email. **Scan this email** reads one visible message when it can identify it. For a conversation with multiple messages, highlight the text you want to scan within one message. Selected text is checked on its own. You can also export the original email for the desktop. Browser protection is opt-in and separately permissioned. On Gmail and Outlook, use the manual email controls to inspect message content. On other sites, Background protection can show a dismissible warning when a visible sensitive field and suspicious or verified-threat evidence occur together. The warning leaves the page controls available and disappears when protection is paused. Verified navigation rules use the separate browser blocking path.
@@ -84,7 +86,7 @@ A deployment can configure `AGENT007_CLOUD_ENDPOINT` to a trusted HTTPS service 
 
 ### Optional desktop reputation sidecar
 
-The desktop can use Google's [open-source Web Risk Update client](https://github.com/google/webrisk) when you run the trusted `wrserver` on loopback. Set `AGENT007_WEB_RISK_PORT` to its loopback port. Keep the provider key in the sidecar deployment. The app sends a URL only to the local service, and the sidecar performs its documented hash-prefix and confirmation process. This adapter has fixture contract tests. A live check requires your Web Risk account and an explicitly configured local sidecar. Browser and native enforcement continue using their own signed rule scope.
+The desktop can use Google's [open-source Web Risk Update client](https://github.com/google/webrisk) when you run the trusted `wrserver` on loopback. Set `AGENT007_WEB_RISK_PORT` to its loopback port. Keep the provider key in the sidecar deployment. The app sends a URL only to the local service, and the sidecar performs its documented hash-prefix and confirmation process. When a reply includes an expiry, Agent007 requires the match to be current at the decision. The reference sidecar omits the expiry, and its reply is used for the individual request. This adapter has fixture contract tests. A live check requires your Web Risk account and an explicitly configured local sidecar. Browser and native enforcement continue using their own signed rule scope. [Web Risk response fields](https://cloud.google.com/web-risk/docs/reference/rest/v1/uris/search)
 
 ## Research and measurement
 

@@ -134,6 +134,23 @@ test('the configured local Web Risk bridge checks HTTP(S) destinations without o
     {state:'error',match:false});
 });
 
+test('reputation expiry and malformed threat evidence stay outside verified verdicts',async()=>{
+  const {localWebRisk}=await import('../src/core/reputation');
+  const reply=(threat:unknown)=>localWebRisk('9080',async()=>Response.json({threat}))!;
+  const types=['SOCIAL_ENGINEERING'];
+  const future=Date.now()+60_000;
+  const valid=await reply({threatTypes:types,expireTime:new Date(future).toISOString()})(fixture);
+  assert.deepEqual(valid,{state:'observed',match:true,expiresAt:future});
+  assert.deepEqual(await reply({threatTypes:types,expireTime:'2020-01-01T00:00:00Z'})(fixture),
+    {state:'unavailable',match:false});
+  for(const threat of ['wrong shape',{threatTypes:types,expireTime:'2099-02-31T00:00:00Z'}]) {
+    assert.deepEqual(await reply(threat)(fixture),{state:'error',match:false});
+  }
+  const expired=await assess({kind:'url',url:fixture},()=>({...valid,expiresAt:Date.now()}));
+  assert.equal(expired.verdict,'unable_to_assess');
+  assert.equal(expired.coverage.reputation,'unavailable');
+});
+
 test('a genuine sender’s explicit payment-detail change gets independent verification advice',async()=>{
   const request:ScanRequest={kind:'email',from:'supplier@vendor.example'};
   const positive=await assess({...request,text:'Please use the new bank account details for this invoice.'});

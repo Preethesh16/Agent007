@@ -1,4 +1,4 @@
-import { parseTarget } from './scan';
+import { parseTarget, type Reputation } from './scan';
 export type Rule = {kind: 'url' | 'ip'; target: string; expiresAt: number; source: string};
 export type Policy = {version: number; expiresAt: number; rules: Rule[]};
 export type SignedPolicy = {payload: string; signature: string};
@@ -39,9 +39,11 @@ export async function verifyPolicy(signed: unknown, key: string, now = Date.now(
 export function activeRules(policy: Policy | undefined, kind: Rule['kind'], now = Date.now()) {
   return policy && policy.expiresAt > now ? policy.rules.filter(rule => rule.kind === kind && rule.expiresAt > now) : [];
 }
-export function exactLookup(policy: Policy | undefined, url: string, now = Date.now()) {
+export function exactLookup(policy: Policy | undefined, url: string, now = Date.now()):Reputation {
   if (!policy || policy.expiresAt <= now) return {state:'unavailable' as const, match:false};
-  return {state:'observed' as const, match:activeRules(policy,'url',now).some(rule => rule.target === url)};
+  const expiresAt=activeRules(policy,'url',now).reduce((until,rule)=>
+    rule.target===url?Math.max(until,rule.expiresAt):until,now);
+  return expiresAt>now?{state:'observed',match:true,expiresAt}:{state:'observed',match:false};
 }
 
 export function exactUrlPattern(url: string) {

@@ -5,7 +5,7 @@ import { MAX_MIME, parseEmail } from '../core/email';
 import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../core/model';
 import { localWebRisk } from '../core/reputation';
 import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
-import { assess, isScanRequest, MAX_TEXT, parseTarget, type Assessment } from '../core/scan';
+import { activeReputationMatch, assess, isScanRequest, MAX_TEXT, parseTarget, type Assessment } from '../core/scan';
 import { nativeStatusLabels } from './native-status-labels';
 import { nativeStatusPath, readNativeStatus } from './native-status';
 import { connectNativeHost } from './native-messaging';
@@ -14,6 +14,7 @@ let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let policy: Policy | undefined;
 let policyVersion = 0;
+let policyQueue=Promise.resolve();
 let openGeneration = 0;
 let openTicket: {url: string; code: string; expiresAt: number} | undefined;
 const statusPath=nativeStatusPath();
@@ -24,7 +25,10 @@ const reputation = localWebRisk(process.env.AGENT007_WEB_RISK_PORT);
 const policyLookup = async (url:string) => {
   const signed=exactLookup(policy,url);
   if(signed.match || !reputation) return signed;
-  return reputation(url);
+  const provider=await reputation(url);
+  await policyQueue;
+  const latest=exactLookup(policy,url);
+  return latest.match?latest:provider;
 };
 type ExplanationTarget = 'local'|'cloud';
 const explanationTickets=new Map<string,{target:ExplanationTarget;result:Assessment;expiresAt:number}>();
@@ -123,18 +127,22 @@ ipcMain.handle('load-policy', async event => {
   if ((await stat(file)).size > 768_256) throw new Error('Policy file is too large.');
   const raw=await readFile(file,'utf8');
   if(Buffer.byteLength(raw)>768_256) throw new Error('Policy file is too large.');
-  const next = await verifyPolicy(JSON.parse(raw), trustedKey);
-  if (next.version <= policyVersion) throw new Error('Policy version is not newer.');
-  const destination=policyFile();
-  const pending=destination+'.'+crypto.randomUUID();
-  await mkdir(app.getPath('userData'),{recursive:true});
-  try {
-    await writeFile(pending,raw,{mode:0o600,flag:'wx'});
-    await rename(pending,destination);
-  } finally {await rm(pending,{force:true});}
-  policy = next;
-  policyVersion = next.version;
-  return basename(file);
+  const install=policyQueue.then(async()=>{
+    const next=await verifyPolicy(JSON.parse(raw),trustedKey);
+    if(next.version<=policyVersion) throw new Error('Policy version is not newer.');
+    const destination=policyFile();
+    const pending=destination+'.'+crypto.randomUUID();
+    await mkdir(app.getPath('userData'),{recursive:true});
+    try {
+      await writeFile(pending,raw,{mode:0o600,flag:'wx'});
+      await rename(pending,destination);
+      policy=next;
+      policyVersion=next.version;
+    } finally {await rm(pending,{force:true}).catch(()=>{});}
+    return basename(file);
+  });
+  policyQueue=install.then(()=>{},()=>{});
+  return install;
 });
 ipcMain.handle('check-open', async (event, value: unknown) => {
   sender(event);
@@ -152,10 +160,18 @@ ipcMain.handle('open', async (event, code: unknown) => {
   sender(event);
   const ticket = openTicket;
   openTicket = undefined;
-  if (!ticket || code !== ticket.code || ticket.expiresAt < Date.now()) throw new Error('Run Check and open again.');
-  const target = parseTarget(ticket.url);
-  if (!target || (await policyLookup(target.url)).match) throw new Error('Destination blocked by a verified rule.');
-  await shell.openExternal(target.url);
+  if (!ticket || code !== ticket.code || ticket.expiresAt <= Date.now()) throw new Error('Run Check and open again.');
+  const generation=openGeneration;
+  await policyQueue;
+  if(exactLookup(policy,ticket.url).match) throw new Error('Destination blocked by a verified rule.');
+  const provider=await reputation?.(ticket.url);
+  await policyQueue;
+  const now=Date.now();
+  if(exactLookup(policy,ticket.url,now).match || provider&&activeReputationMatch(provider,now)) {
+    throw new Error('Destination blocked by a verified rule.');
+  }
+  if(generation!==openGeneration||ticket.expiresAt<=now) throw new Error('Run Check and open again.');
+  await shell.openExternal(ticket.url);
 });
 
 if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-extension:\/\/[a-p]{32}\/$/.test(arg))) {

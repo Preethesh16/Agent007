@@ -22,8 +22,10 @@ export type Assessment = {
   verdict: Verdict; action: Action; evidence: Observation[];
   coverage: Record<string, Coverage>; domain?: string; model?: { evidenceIds: string[]; action: Action };
 };
-export type Reputation = {state: Coverage; match: boolean};
+export type Reputation = {state: Coverage; match: boolean; expiresAt?:number};
 export type Lookup = (url: string) => Reputation | Promise<Reputation>;
+export const activeReputationMatch=(result:Reputation,now=Date.now())=>
+  result.state==='observed'&&result.match&&(result.expiresAt===undefined||result.expiresAt>now);
 type Brand = {name: string; aliases: RegExp; domains: string[]};
 const brands: Brand[] = [
   {name: 'Demo Bank', aliases: /\bdemo bank\b/i, domains: ['demobank.example']},
@@ -183,9 +185,11 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
     try { return {target, result: await lookup(target.url)}; }
     catch { return {target, result: {state: 'error', match: false} as Reputation}; }
   }));
+  const decidedAt=Date.now();
   coverage.reputation = results.some(x => x.result.state === 'error') ? 'error'
-    : results.length && results.every(x => x.result.state === 'observed') ? 'observed' : 'unavailable';
-  const confirmed = results.filter(x => x.result.state === 'observed' && x.result.match);
+    : results.length && results.every(({result})=>result.state==='observed'
+      &&(!result.match||activeReputationMatch(result,decidedAt))) ? 'observed' : 'unavailable';
+  const confirmed = results.filter(x => activeReputationMatch(x.result,decidedAt));
   for (const {target} of confirmed) add('verified_url', 'url', `A verified threat rule matches a URL on ${target.domain}.`);
   const finding = (account && (brandMismatch || mismatch || labelMismatch || pressure))
     || (payment && (mismatch || brandMismatch || labelMismatch || pressure))
