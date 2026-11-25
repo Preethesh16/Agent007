@@ -313,6 +313,28 @@ try {
       await page.goto(chat+'standalone');
       await page.bringToFront();
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
+      const away=await browser.newPage();
+      await away.goto(origin+'/away-from-chat');
+      await away.bringToFront();
+      await pet.locator('#notice').waitFor({state:'hidden',timeout:8000});
+      await away.close();
+      await page.bringToFront();
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
+      // WhatsApp can replace the chat contents while keeping the document and URL.
+      await page.locator('.selectable-text').evaluate(element=>{
+        const prefix='https://different.example/session';
+        element.textContent='x'.repeat(2048-prefix.length-1)+' '+prefix+'/actual';
+      });
+      await pet.locator('#notice').waitFor({state:'hidden',timeout:8000});
+      assert.equal(page.url(),chat+'standalone');
+      await page.locator('#main').evaluate(main=>{
+        const verified=main.querySelector('.selectable-text');
+        verified.textContent='See https://different.example/session for details.';
+        const benign=verified.closest('article').cloneNode(true);
+        benign.querySelector('.selectable-text').textContent='See https://other.example/details.';
+        main.append(benign);
+      });
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
       const messages='https://messages.google.com/web/conversations/fixture';
       await browser.route('https://messages.google.com/**',route=>route.fulfill({contentType:'text/html',body:
         '<mws-message-wrapper><mws-message-part><div class="text-msg">'
@@ -341,7 +363,7 @@ try {
       await popup.locator('#chat-watch').uncheck();
       await setAdvisories(false);
       await page.close();
-      console.log('Desktop companion smoke passed: current page, chat policy updates and expiry, coded-only delivery, and clearing on pause or disconnect.');
+      console.log('Desktop companion smoke passed: chat scope switching, complete URLs, warning priority, signed policy expiry and coded-only delivery.');
     }
     const loadBrowserPolicy=version=>{
       const snapshot=Buffer.from(JSON.stringify({...JSON.parse(raw.toString()),version}));

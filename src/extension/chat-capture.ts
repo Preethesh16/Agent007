@@ -41,7 +41,15 @@ export function captureVisibleChat(){
       if(!parent||parent.closest('a[href],script,style,template,noscript')
         ||!parent.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
       range.selectNodeContents(node);
-      if(Array.from(range.getClientRects()).some(onScreen)) urlText+=(node.nodeValue+'\n').slice(0,2048-urlText.length);
+      if(!Array.from(range.getClientRects()).some(onScreen)) continue;
+      const value=node.nodeValue??'';
+      const remaining=2048-urlText.length;
+      if(value.length<=remaining){urlText+=(value+'\n').slice(0,remaining);continue;}
+      // Reputation checks require a complete URL token.
+      let end=remaining;
+      if(/[^\s<>"']/u.test(value[end])) while(end>0&&/[^\s<>"']/u.test(value[end-1])) end--;
+      urlText+=value.slice(0,end);
+      break;
     }
     if((text||links.length)&&!messages.some(item=>item.text===text&&item.urlText===urlText
       &&JSON.stringify(item.links)===JSON.stringify(links))) messages.push({text,urlText,links});

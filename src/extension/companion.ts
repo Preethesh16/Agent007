@@ -11,12 +11,15 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   let timer:ReturnType<typeof setInterval>|undefined;
   let busy=false;
   let lastDocument='';
+  let lastUrl='';
   let lastPolicy='';
+  let lastNotice='';
   let chatGeneration=0;
-  const scans=new Set<string>();
+  const scans=new Map<string,Assessment>();
+  const noticePriority={verified_threat:3,suspicious:2,no_clear_indicators:1,unable_to_assess:1};
   const resetChat=()=>{
     chatGeneration++;
-    lastDocument='';lastPolicy='';scans.clear();
+    lastDocument='';lastUrl='';lastPolicy='';lastNotice='';scans.clear();
   };
   const clearChat=()=>{
     resetChat();
@@ -44,39 +47,45 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
     if(busy||port!==link||!connected) return;
     busy=true;
     const generation=chatGeneration;
+    const current=()=>port===link&&connected&&generation===chatGeneration;
+    const clearIfCurrent=()=>{if(current()&&lastDocument) clearChat();};
     try {
       const {chatWatch,experimentalAdvisories}=await chrome.storage.local.get(['chatWatch','experimentalAdvisories']);
-      if(chatWatch!==true||!await chrome.permissions.contains({origins:chatOrigins})) return;
+      if(chatWatch!==true||!await chrome.permissions.contains({origins:chatOrigins})){clearIfCurrent();return;}
       const tab=await active();
       const parsed=tab?.url&&parseTarget(tab.url);
-      if(tab?.id===undefined||!parsed||!chatHost(parsed.hostname)) return;
+      if(tab?.id===undefined||!parsed||!chatHost(parsed.hostname)){clearIfCurrent();return;}
       const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:captureVisibleChat});
       const snapshot=execution?.result;
-      if(!snapshot||port!==link||!connected) return;
+      if(!snapshot){clearIfCurrent();return;}
       const scope=await chatPolicy();
-      if(generation!==chatGeneration) return;
-      if(lastDocument!==execution.documentId||lastPolicy!==scope.scope){
-        if(lastDocument) link.postMessage({type:'notice',report:null});
-        lastDocument=execution.documentId;lastPolicy=scope.scope;scans.clear();
+      const visible=await Promise.all(snapshot.messages.map(async message=>{
+        const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(message)));
+        return {message,digest:Array.from(new Uint8Array(bytes)).join(',')};
+      }));
+      if(!current()) return;
+      if(lastDocument!==execution.documentId||lastUrl!==tab.url||lastPolicy!==scope.scope){
+        lastDocument=execution.documentId;lastUrl=tab.url??'';lastPolicy=scope.scope;scans.clear();
       }
-      for(const message of snapshot.messages){
-        const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(message))))).join(',');
-        if(generation!==chatGeneration) return;
-        if(scans.has(digest)) continue;
-        if(scans.size>=64) scans.delete(scans.values().next().value!);
-        scans.add(digest);
-        const assessment=await assess({kind:'sms',...message},url=>exactLookup(scope.policy,url,scope.now));
+      const visibleIds=new Set(visible.map(entry=>entry.digest));
+      for(const digest of scans.keys()) if(!visibleIds.has(digest)) scans.delete(digest);
+      let best:{digest:string;assessment:Assessment}|undefined;
+      for(const {message,digest} of visible){
+        const assessment=scans.get(digest)??await assess({kind:'sms',...message},url=>exactLookup(scope.policy,url,scope.now));
+        if(!current()) return;
+        scans.set(digest,assessment);
         if(assessment.verdict==='suspicious'&&experimentalAdvisories!==true) continue;
         if(!['verified_threat','suspicious'].includes(assessment.verdict)&&!message.links.length&&!/https?:\/\//i.test(message.urlText)) continue;
-        if(port!==link||!connected||!(await chrome.storage.local.get('chatWatch')).chatWatch
-          ||!await chrome.permissions.contains({origins:chatOrigins})) return;
-        const currentTab=await active();
-        if(currentTab?.id!==tab.id||currentTab.url!==tab.url||(await chatPolicy()).scope!==scope.scope
-          ||port!==link||!connected||generation!==chatGeneration) return;
-        link.postMessage({type:'notice',report:companionNotice(assessment,snapshot.source)});
-        break;
+        if(!best||noticePriority[assessment.verdict]>noticePriority[best.assessment.verdict]) best={digest,assessment};
       }
-    } catch { /* A closing or restricted tab can disappear between checks. */ }
+      const key=best?JSON.stringify([lastDocument,lastUrl,lastPolicy,best.digest]):'';
+      if(key===lastNotice||!(await chrome.storage.local.get('chatWatch')).chatWatch
+        ||!await chrome.permissions.contains({origins:chatOrigins})) return;
+      const currentTab=await active();
+      if(currentTab?.id!==tab.id||currentTab.url!==tab.url||(await chatPolicy()).scope!==scope.scope||!current()) return;
+      link.postMessage({type:'notice',report:best?companionNotice(best.assessment,snapshot.source):null});
+      lastNotice=key;
+    } catch {clearIfCurrent();}
     finally {busy=false;}
   }
   const connect=()=>{
