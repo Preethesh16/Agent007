@@ -219,6 +219,38 @@ test('a family contact switch is advisory even when no link is supplied',async()
   }
 });
 
+test('Kannada and mixed-script SMS credential requests stay advisory',async()=>{
+  for(const text of [
+    'ನಿಮ್ಮ ಬ್ಯಾಂಕ್ ಖಾತೆಯ ಒಟಿಪಿ ಕಳುಹಿಸಿ.',
+    'ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ತಿಳಿಸಿ.',
+    'ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ಯಾರಿಗೂ ಕಳುಹಿಸಬೇಡಿ. ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ಕಳುಹಿಸಿ.',
+  ]) {
+    const result=await assess({kind:'sms',text},noMatch);
+    assert.equal(result.verdict,'suspicious');
+    assert.equal(result.action,'verify_independently');
+    assert.equal(result.coverage.reputation,'unavailable');
+    assert.ok(codedAssessment(result)?.evidence.some(item=>item.code==='sms_credential_lure'));
+  }
+  for(const text of [
+    'ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ಯಾರಿಗೂ ಕಳುಹಿಸಬೇಡಿ.',
+    'ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP 123456.',
+    'ಪಾರ್ಸೆಲ್ OTP ಕಳುಹಿಸಿ.',
+  ]) {
+    const result=await assess({kind:'sms',text},noMatch);
+    assert.equal(result.verdict,'no_clear_indicators');
+  }
+});
+
+test('Kannada account restrictions corroborate a direction to use a link',async()=>{
+  const text='ನಿಮ್ಮ ಬ್ಯಾಂಕ್ ಖಾತೆಯನ್ನು ಸ್ಥಗಿತಗೊಳಿಸಲಾಗಿದೆ. ಲಿಂಕ್ ತೆರೆದು ಖಾತೆಯನ್ನು ಪರಿಶೀಲಿಸಿ.';
+  const warned=await assess({kind:'sms',text},noMatch);
+  assert.equal(warned.verdict,'suspicious');
+  assert.ok(warned.evidence.some(item=>item.code==='sms_account_lure'));
+  assert.equal(warned.coverage.reputation,'unavailable');
+  const benign=await assess({kind:'sms',text:'ನಿಮ್ಮ ಬ್ಯಾಂಕ್ ಖಾತೆಯ ವಿವರಗಳು ಅಪ್‌ಡೇಟ್ ಆಗಿವೆ.'},noMatch);
+  assert.equal(benign.verdict,'no_clear_indicators');
+});
+
 test('local reasoning can review two coded findings in one tool round without leaking their details',async()=>{
   const result=await assess({kind:'email',from:'buyer@local.example',replyTo:'outside@elsewhere.example',
     text:'Update bank account details and verify immediately: https://secret.example/login'});
