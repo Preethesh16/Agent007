@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 let input = CommandLine.arguments
 precondition(input.count == 3, "Supply the signed demo policy and public-key files.")
@@ -18,4 +19,46 @@ tampered["payload"] = Data("{}".utf8).base64EncodedString()
 let mutated = try JSONSerialization.data(withJSONObject: tampered)
 precondition(EndpointSnapshot.read(mutated, spki: key, now: now) == nil)
 precondition(numericEndpoint("example.test") == nil)
-print("macOS policy smoke passed: signed fixture, IPv4/IPv6 identity, tamper rejection and expiry.")
+precondition(numericEndpoint("192.0.2.200\u{0}trailing") == nil)
+precondition(numericEndpoint("192.0.2.200") == numericEndpoint("::ffff:192.0.2.200"))
+
+func blocks(_ snapshot: EndpointSnapshot, _ address: String, _ at: Int64) -> Bool {
+    guard let numeric = numericEndpoint(address) else { return false }
+    return snapshot.blocks(address: numeric, now: at)
+}
+precondition(blocks(verified, "192.0.2.200", now))
+precondition(blocks(verified, "::ffff:192.0.2.200", now))
+precondition(blocks(verified, "2001:0db8:0:0:0:0:0:0200", now))
+precondition(!blocks(verified, "192.0.2.201", now))
+precondition(!blocks(verified, "2001:db8::201", now))
+precondition(!blocks(verified, "verify.example", now))
+precondition(!blocks(verified, "192.0.2.200", verified.expiresAt))
+
+let fixtureKey = Curve25519.Signing.PrivateKey()
+var fixtureSpki = Data([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00])
+fixtureSpki.append(fixtureKey.publicKey.rawRepresentation)
+func signedFixture(rules: [[String: Any]], version: Int64 = 1) throws -> EndpointSnapshot? {
+    let payload = try JSONSerialization.data(withJSONObject: ["version": version, "expiresAt": now + 1000, "rules": rules])
+    let envelope = try JSONSerialization.data(withJSONObject: ["payload": payload.base64EncodedString(),
+        "signature": fixtureKey.signature(for: payload).base64EncodedString()])
+    return EndpointSnapshot.read(envelope, spki: fixtureSpki.base64EncodedString(), now: now)
+}
+let live: [String: Any] = ["kind": "ip", "target": "192.0.2.200", "expiresAt": now + 500, "source": "controlled test"]
+var expired = live
+expired["expiresAt"] = now
+expired["target"] = "2001:db8::200"
+let url: [String: Any] = ["kind": "url", "target": "https://192.0.2.201/", "expiresAt": now + 500, "source": "controlled test"]
+guard let mixed = try signedFixture(rules: [live, expired, url]) else { fatalError("Valid mixed policy rejected.") }
+precondition(blocks(mixed, "192.0.2.200", now))
+precondition(!blocks(mixed, "192.0.2.200", now + 500))
+precondition(!blocks(mixed, "2001:db8::200", now))
+precondition(!blocks(mixed, "192.0.2.201", now))
+for (field, replacement) in [("kind", "unsupported"), ("target", "192.0.2.0/24"), ("target", "192.0.2.200\u{0}trailing"), ("source", "   ")] {
+    var invalid = live
+    invalid[field] = replacement
+    let decoded = try signedFixture(rules: [invalid])
+    precondition(decoded == nil)
+}
+let unsafeVersion = try signedFixture(rules: [live], version: 9_007_199_254_740_992)
+precondition(unsafeVersion == nil)
+print("macOS policy smoke passed: signed schema checks, exact IPv4/IPv6 decisions, URL separation, tamper rejection and expiry.")

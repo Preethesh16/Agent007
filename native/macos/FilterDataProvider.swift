@@ -32,11 +32,7 @@ final class FilterDataProvider: NEFilterDataProvider {
         state.lock()
         defer { state.unlock() }
         if now < refreshedAt || now - refreshedAt >= 1000 { refresh(now: now) }
-        guard let policy, policy.expiresAt > now else { return .allow() }
-        let matching = policy.rules.contains {
-            $0.kind == "ip" && $0.expiresAt > now && numericEndpoint($0.target) == address
-        }
-        return matching ? .drop() : .allow()
+        return policy?.blocks(address: address, now: now) == true ? .drop() : .allow()
     }
 
     private func refresh(now: Int64) {
