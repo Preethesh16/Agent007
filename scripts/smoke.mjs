@@ -244,6 +244,33 @@ try {
       await pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:12_000});
       assert.match(await pet.locator('#notice').textContent(),/link label and destination disagree/);
       assert.doesNotMatch(await pet.locator('#notice').textContent(),/private sender metadata|different\.example|demobank\.example/);
+      const chatExpiry=Date.now()+45_000;
+      const setChatPolicy=async(version,target)=>{
+        const chatRaw=Buffer.from(JSON.stringify({version,expiresAt,rules:[{
+          kind:'url',target,expiresAt:chatExpiry,source:'controlled chat fixture',
+        }]}));
+        const chatPolicy={payload:chatRaw.toString('base64'),signature:sign(null,chatRaw,privateKey).toString('base64')};
+        assert.equal((await popup.evaluate(value=>chrome.runtime.sendMessage({type:'policy',value}),chatPolicy)).ok,true);
+        await page.bringToFront();
+      };
+      await setChatPolicy(1,'https://different.example/session');
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
+      await setChatPolicy(2,'https://alternative.example/session');
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:12_000});
+      await setChatPolicy(3,'https://different.example/session');
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*Verified threat/}).waitFor({timeout:12_000});
+      try {
+        await worker.evaluate(until=>{
+          globalThis.agent007OriginalNow=Date.now;
+          Date.now=()=>until;
+        },chatExpiry+1);
+        await pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:12_000});
+      } finally {
+        await worker.evaluate(()=>{
+          Date.now=globalThis.agent007OriginalNow;
+          delete globalThis.agent007OriginalNow;
+        });
+      }
       const messages='https://messages.google.com/web/conversations/fixture';
       await browser.route('https://messages.google.com/**',route=>route.fulfill({contentType:'text/html',body:
         '<mws-message-wrapper><mws-message-part><div class="text-msg">'
@@ -256,12 +283,15 @@ try {
       await popup.locator('#chat-watch').uncheck();
       await popup.locator('#connect-companion').uncheck();
       await page.close();
-      console.log('Desktop companion smoke passed: current page, visible chat alerts and coded-only delivery.');
+      console.log('Desktop companion smoke passed: current page, live chat policy updates and expiry, and coded-only delivery.');
     }
-    await popup.locator('#policy-file').setInputFiles(fixturePath);
+    const loadBrowserPolicy=version=>{
+      const snapshot=Buffer.from(JSON.stringify({...JSON.parse(raw.toString()),version}));
+      return {payload:snapshot.toString('base64'),signature:sign(null,snapshot,privateKey).toString('base64')};
+    };
+    await popup.locator('#policy-file').setInputFiles({name:'browser-policy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(loadBrowserPolicy(4)))});
     await popup.getByText(/signed policy loaded/).waitFor();
-    const nextRaw=Buffer.from(JSON.stringify({...JSON.parse(raw.toString()),version:2}));
-    const nextEnvelope={payload:nextRaw.toString('base64'),signature:sign(null,nextRaw,privateKey).toString('base64')};
+    const nextEnvelope=loadBrowserPolicy(5);
     const competing=await popup.evaluate(async value=>Promise.all([
       chrome.runtime.sendMessage({type:'policy',value}),chrome.runtime.sendMessage({type:'policy',value}),
     ]),nextEnvelope);

@@ -1,25 +1,34 @@
 import { companionNotice } from '../core/companion';
-import { parseTarget, type Assessment, type ScanRequest } from '../core/scan';
+import { activeRules, exactLookup, type Policy } from '../core/policy';
+import { assess, parseTarget, type Assessment, type ScanRequest } from '../core/scan';
 import { captureVisibleChat, chatHost, chatOrigins } from './chat-capture';
 import { webmailHosts } from './capture';
 
 export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>,
-  website:(tabId:number)=>Promise<{request:ScanRequest}>) {
+  website:(tabId:number)=>Promise<{request:ScanRequest}>, readPolicy:()=>Promise<Policy|undefined>) {
   let port:chrome.runtime.Port|undefined;
   let connected=false;
   let timer:ReturnType<typeof setInterval>|undefined;
   let busy=false;
   let lastDocument='';
+  let lastPolicy='';
   const scans=new Set<string>();
   const disconnect=()=>{
     connected=false;
     clearInterval(timer);
     const previous=port;port=undefined;previous?.disconnect();
-    lastDocument='';scans.clear();
+    lastDocument='';lastPolicy='';scans.clear();
   };
   async function active(){
     const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true});
     return tab;
+  }
+  async function chatPolicy(){
+    const policy=await readPolicy();
+    const now=Date.now();
+    const active=activeRules(policy,'url',now);
+    // A verified version fixes membership; as its rules expire, the active count changes.
+    return {policy,now,scope:`${policy?.version??0}:${active.length}`};
   }
   async function watch(link:chrome.runtime.Port){
     if(busy||port!==link||!connected) return;
@@ -33,17 +42,22 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
       const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:captureVisibleChat});
       const snapshot=execution?.result;
       if(!snapshot||port!==link||!connected) return;
-      if(lastDocument!==execution.documentId){lastDocument=execution.documentId;scans.clear();}
+      const scope=await chatPolicy();
+      if(lastDocument!==execution.documentId||lastPolicy!==scope.scope){
+        lastDocument=execution.documentId;lastPolicy=scope.scope;scans.clear();
+      }
       for(const message of snapshot.messages){
         const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(message))))).join(',');
         if(scans.has(digest)) continue;
         if(scans.size>=64) scans.delete(scans.values().next().value!);
         scans.add(digest);
-        const assessment=await scan({kind:'sms',...message});
+        const assessment=await assess({kind:'sms',...message},url=>exactLookup(scope.policy,url,scope.now));
         if(!['verified_threat','suspicious'].includes(assessment.verdict)&&!message.links.length&&!/https?:\/\//i.test(message.text)) continue;
         if(port!==link||!connected||!(await chrome.storage.local.get('chatWatch')).chatWatch
           ||!await chrome.permissions.contains({origins:chatOrigins})) return;
-        if((await active())?.id!==tab.id) return;
+        const currentTab=await active();
+        if(currentTab?.id!==tab.id||currentTab.url!==tab.url||(await chatPolicy()).scope!==scope.scope
+          ||port!==link||!connected) return;
         link.postMessage({type:'notice',report:companionNotice(assessment,snapshot.source)});
         break;
       }

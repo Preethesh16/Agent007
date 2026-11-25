@@ -94,7 +94,7 @@ async function pageEvidence(tabId:number,mode:'website'|'email') {
   } catch { /* The page might be restricted or no longer open. */ }
   throw new Error(mode==='email'?'Select one open webmail message or highlight its text.':'This browser page could not be inspected.');
 }
-const companion=desktopCompanion(scan,id=>pageEvidence(id,'website'));
+const companion=desktopCompanion(scan,id=>pageEvidence(id,'website'),async()=>(await config()).policy);
 async function record(tabId:number, request:ScanRequest, background?:{documentId:string;navigation:object}) {
   const result=await scan(request);
   if(background) {
