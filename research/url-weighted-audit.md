@@ -22,6 +22,18 @@ Agent007's shipped URL rules warned on zero legitimate records in these cohorts.
 
 The Kaggle model's largest standardized coefficient was plain HTTP. Its false-warning rate increased from 0.69% to 61.04% on the separate source. The PhreshPhish fit transferred better in this experiment. Even at its observed later-sample rates, if 0.1% of scanned URLs were phishing, an estimated 5% of its warnings would be correct. That estimate assumes the measured rates transfer to that prevalence. On a real input stream, measure prevalence and per-cohort errors directly.
 
+The refit reproduced the external rates and projected the PhreshPhish URL scorer's later-sample performance across the prevalence range used in the revised benchmark. These are scenarios using fixed recall and false-warning rates. [PhreshPhish revised paper](https://arxiv.org/html/2507.10854v2#Sx4)
+
+| Assumed phishing prevalence | True warnings per 10,000 | False warnings per 10,000 | Estimated precision |
+| --- | ---: | ---: | ---: |
+| 0.05% | 1.4 | 54.9 | 2.5% |
+| 0.10% | 2.9 | 54.8 | 5.0% |
+| 0.50% | 14.3 | 54.6 | 20.8% |
+| 1.00% | 28.6 | 54.3 | 34.5% |
+| 5.00% | 143.2 | 52.2 | 73.3% |
+
+The evaluator also reports a sensitivity scenario using the lower Wilson endpoint for recall and the upper endpoint for false warnings. In the static-page trial, zero false warnings from 368 clean records still permits about 103 false warnings per 10,000 visits at the upper endpoint when prevalence is 0.1%. Variation between campaigns and domains adds uncertainty beyond these record-level intervals.
+
 The [PhreshPhish weights](url-weights-phresh.json) are an experimental detector artifact. They do not alter product verdicts or verified enforcement. The results justify testing the candidate in Ask mode with real intake distributions, where a user has requested a check. They do not establish acceptable background alert quality.
 
 ## Page, message, and model evaluation

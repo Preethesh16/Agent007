@@ -11,6 +11,7 @@ const names=['url length','host length','subdomains','literal IP','plain HTTP','
   'host digit','path depth','query fields','encoded characters','sensitive route'];
 if(websiteMode) names.push(...pageProperties);
 const warningBudget=.01;
+const phishingPrevalences=[.0005,.001,.005,.01,.05];
 const sigmoid=(n:number)=>1/(1+Math.exp(-n));
 type Row={url:string;domain:string;fraud:boolean;features:number[];siteBaseline?:boolean;clipped?:boolean};
 
@@ -122,14 +123,23 @@ async function report(rows:Row[],warn:(row:Row)=>boolean){
   const falseWarning=rate(modelBenign,benign);
   const recall=rate(modelFraud,fraud);
   const improvement=fraud?(modelFraud-baselineFraud)/fraud:null;
-  const prior=.001;
-  const numerator=(recall.rate??0)*prior;
-  const denominator=numerator+(falseWarning.rate??0)*(1-prior);
+  const prevalenceScenarios=phishingPrevalences.map(prevalence=>{
+    if(recall.rate===null||falseWarning.rate===null||!recall.interval95||!falseWarning.interval95) {
+      return {prevalence,precision:null,warningsPer10k:null,conservativePrecisionScenario:null};
+    }
+    const trueWarnings=recall.rate*prevalence;
+    const falseWarnings=falseWarning.rate*(1-prevalence);
+    const fewerTrueWarnings=recall.interval95[0]*prevalence;
+    const moreFalseWarnings=falseWarning.interval95[1]*(1-prevalence);
+    const total=trueWarnings+falseWarnings;
+    return {prevalence,precision:total?trueWarnings/total:null,
+      warningsPer10k:{trueWarnings:trueWarnings*10_000,falseWarnings:falseWarnings*10_000},
+      conservativePrecisionScenario:fewerTrueWarnings/(fewerTrueWarnings+moreFalseWarnings)};
+  });
   return {domains:new Set(rows.map(row=>row.domain)).size,
     staticPage:websiteMode?{clipped:rows.filter(row=>row.clipped).length,
       observed:pageProperties.map(code=>({code,count:rows.filter(row=>row.features[names.indexOf(code)]===1).length}))}:undefined,
-    weighted:{falseWarning,recall,
-      projectedPrecisionAtPointOnePercent:denominator?numerator/denominator:null},
+    weighted:{falseWarning,recall,prevalenceScenarios},
     shipped:{falseWarning:rate(baselineBenign,benign),recall:rate(baselineFraud,fraud)},
     recallImprovement:improvement,passesObservedPolicy:!!falseWarning.interval95&&falseWarning.interval95[1]<=warningBudget
       &&improvement!==null&&improvement>=.10};
