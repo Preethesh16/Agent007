@@ -3,6 +3,8 @@ import { assess, isScanRequest, parseTarget, type ScanRequest } from '../core/sc
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
 import { capture, webmailHosts } from './capture';
 import { showPageWarning } from './warning';
+import { desktopCompanion } from './companion';
+import { chatHost } from './chat-capture';
 declare const AGENT007_POLICY_KEY: string;
 const hostScopes=['http://*/*','https://*/*'];
 const alarmName='verified-policy-refresh';
@@ -92,6 +94,7 @@ async function pageEvidence(tabId:number,mode:'website'|'email') {
   } catch { /* The page might be restricted or no longer open. */ }
   throw new Error(mode==='email'?'Select one open webmail message or highlight its text.':'This browser page could not be inspected.');
 }
+const companion=desktopCompanion(scan,id=>pageEvidence(id,'website'));
 async function record(tabId:number, request:ScanRequest, background?:{documentId:string;navigation:object}) {
   const result=await scan(request);
   if(background) {
@@ -147,8 +150,11 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
       }
       case 'status': {
         const {enabled,policy}=await config();
-        return {enabled,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length};
+        return {enabled,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length,
+          companion:await companion.status()};
       }
+      case 'companion': return companion.toggle(message.enabled===true);
+      case 'chat-watch': return companion.chat(message.enabled===true);
       case 'page': case 'email':
         return scan((await pageEvidence(await activeTab(),message.type==='email'?'email':'website')).request);
       case 'latest': {
@@ -188,7 +194,7 @@ chrome.tabs.onUpdated.addListener((id,change,tab)=>{
   }
   if(change.status!=='complete') return;
   const target=parseTarget(tab.url??'');
-  if(!target||target.hostname===webmailHosts.gmail||webmailHosts.outlook.includes(target.hostname)) return;
+  if(!target||chatHost(target.hostname)||target.hostname===webmailHosts.gmail||webmailHosts.outlook.includes(target.hostname)) return;
   const navigation={};
   navigations.set(id,navigation);
   void (async()=>{

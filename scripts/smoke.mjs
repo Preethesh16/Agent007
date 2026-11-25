@@ -10,6 +10,7 @@ import { _electron, chromium } from 'playwright';
 import electronPath from 'electron';
 
 const temporary = await mkdtemp(join(tmpdir(),'agent007-smoke-'));
+const desktopConfig=join(temporary,'desktop-config');
 let heldReview;
 let heldReputation;
 const server = createServer(async (req,res)=>{
@@ -97,7 +98,7 @@ const fixturePath=join(temporary,'signed-policy.json');
 await writeFile(fixturePath,JSON.stringify(envelope));
 const executablePath=process.env.AGENT007_PACKAGED_EXECUTABLE;
 const browserNativeTest=process.platform==='linux'&&!!executablePath;
-let electron,browser;
+let electron,browser,pet;
 try {
   execFileSync(process.execPath,['scripts/build.mjs'],{env:process.env,stdio:'inherit'});
   let browserTest;
@@ -132,7 +133,7 @@ try {
     await writeFile(builtWorker,menuProbe+workerCode);
     const profile=join(temporary,'chrome');
     browser=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,
-      env:{...process.env,AGENT007_OLLAMA_PORT:String(server.address().port)},
+      env:{...process.env,XDG_CONFIG_HOME:desktopConfig,AGENT007_OLLAMA_PORT:String(server.address().port)},
       args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
     const worker=browser.serviceWorkers()[0]??await browser.waitForEvent('serviceworker');
     const id=new URL(worker.url()).hostname;
@@ -211,6 +212,46 @@ try {
         assert.equal(await popup.locator('#status').textContent(),'');
       } finally {obsolete.release();heldReview=undefined;}
       console.log('Browser native messaging passed: registered packaged host, coded evidence and preserved verdict.');
+    }
+    if(browserNativeTest&&pet){
+      await popup.locator('#connect-companion').check();
+      await popup.getByText('Desktop companion connected.').waitFor({timeout:10_000});
+      const page=await browser.newPage();
+      const controlled='https://demobank.example/checkout';
+      await browser.route('https://demobank.example/**',route=>route.fulfill({contentType:'text/html',body:
+        '<title>Demo Bank</title><form id="sign-in"><input name="action" type="password" value="fixture-do-not-copy"></form>'
+        +'<button form="sign-in" formaction="https://different.example/session">Continue</button>'}));
+      await page.goto(controlled);
+      await page.bringToFront();
+      await pet.getByRole('button',{name:'Current browser page'}).click();
+      await pet.locator('#result').filter({hasText:/Suspicious/}).waitFor({timeout:10_000});
+      assert.match(await pet.locator('#result').textContent(),/demobank\.example/);
+      assert.doesNotMatch(await pet.locator('#result').textContent(),/fixture-do-not-copy/);
+
+      await popup.bringToFront();
+      await popup.locator('#chat-watch').check();
+      const chat='https://web.whatsapp.com/';
+      await browser.route(chat+'**',route=>route.fulfill({contentType:'text/html',body:
+        '<main id="main"><article data-pre-plain-text="private sender metadata"><div class="selectable-text">'
+        +'Urgent: Your bank account is blocked. Verify your account at https://demobank-verify.example/login.'
+        +'</div></article></main>'}));
+      await page.goto(chat);
+      await page.bringToFront();
+      await pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:12_000});
+      assert.doesNotMatch(await pet.locator('#notice').textContent(),/private sender metadata|demobank-verify\.example/);
+      const messages='https://messages.google.com/web/conversations/fixture';
+      await browser.route('https://messages.google.com/**',route=>route.fulfill({contentType:'text/html',body:
+        '<mws-message-wrapper><mws-message-part><div class="text-msg">'
+        +'Please send your bank OTP immediately: 834727.</div></mws-message-part></mws-message-wrapper>'}));
+      await page.goto(messages);
+      await page.bringToFront();
+      await pet.locator('#notice').filter({hasText:/Messages.*Suspicious/}).waitFor({timeout:12_000});
+      assert.doesNotMatch(await pet.locator('#notice').textContent(),/834727/);
+      await popup.bringToFront();
+      await popup.locator('#chat-watch').uncheck();
+      await popup.locator('#connect-companion').uncheck();
+      await page.close();
+      console.log('Desktop companion smoke passed: current page, visible chat alerts and coded-only delivery.');
     }
     await popup.locator('#policy-file').setInputFiles(fixturePath);
     await popup.getByText(/signed policy loaded/).waitFor();
@@ -361,16 +402,34 @@ try {
     console.log('Browser smoke passed: Ask selection, signed URL block, pause and expiry rechecks, policy serialization, advisory warnings and scoped webmail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
-    const args=[...(executablePath?[]:[resolve('.')]),'--user-data-dir='+join(temporary,'electron'),'--disable-gpu'];
+    const args=[...(executablePath?[]:[resolve('.')]),'--disable-gpu'];
+    if(process.platform!=='linux') args.push('--user-data-dir='+join(temporary,'electron'));
     if(process.platform==='linux') args.push('--ozone-platform=x11');
     const nativeStatus=join(temporary,'os-status.json');
     const reportedAt=Date.now();
     await writeFile(nativeStatus,JSON.stringify({schema:1,platform:process.platform,state:'active',
       reportedAt,validUntil:reportedAt+25_000}));
-    electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key,
+    electron=await _electron.launch({args,executablePath,env:{...process.env,XDG_CONFIG_HOME:desktopConfig,AGENT007_POLICY_KEY:key,
       AGENT007_NATIVE_STATUS_FILE:nativeStatus,AGENT007_OLLAMA_PORT:String(server.address().port),
       AGENT007_WEB_RISK_PORT:String(server.address().port)}});
-    const win=await electron.firstWindow();
+    pet=await electron.firstWindow();
+    await pet.getByRole('button',{name:'Open Agent007'}).waitFor();
+    assert.equal(await electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isAlwaysOnTop()),true);
+    await pet.getByRole('button',{name:'Open Agent007'}).click();
+    await pet.getByRole('textbox',{name:'Link, email or message'}).fill('Urgent: please share your bank OTP now.');
+    await pet.getByRole('button',{name:'Check',exact:true}).click();
+    await pet.locator('#result').filter({hasText:/Suspicious/}).waitFor();
+    await pet.evaluate(()=>{
+      const dataTransfer=new DataTransfer();
+      dataTransfer.items.add(new File([
+        'From: Vendor <vendor@invoice.example>\r\nReply-To: request@elsewhere.example\r\nSubject: Invoice\r\n\r\nPlease update bank account details for our next payment.',
+      ],'invoice.eml',{type:'message/rfc822'}));
+      document.body.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
+    });
+    await pet.locator('#result').filter({hasText:/Call the recipient/}).waitFor();
+    const nextWindow=electron.waitForEvent('window');
+    await pet.getByRole('button',{name:'Full scanner'}).click();
+    const win=await nextWindow;
     if(process.platform!=='darwin') {
       await win.getByText('OS filter recently reported active endpoint rules.').waitFor();
       const old=Date.now()-26_000;
@@ -490,13 +549,40 @@ try {
     assert.deepEqual(await electron.evaluate(()=>globalThis.agent007OpenedUrls),[allowed]);
     console.log('Desktop smoke passed: immediate scan, late model reply isolation, serialized policy imports and verified Check and open.');
     await electron.close(); electron=undefined;
-    electron=await _electron.launch({args,executablePath,env:{...process.env,AGENT007_POLICY_KEY:key}});
-    const relaunched=await electron.firstWindow();
+    electron=await _electron.launch({args,executablePath,env:{...process.env,XDG_CONFIG_HOME:desktopConfig,AGENT007_POLICY_KEY:key}});
+    pet=await electron.firstWindow();
+    await pet.getByRole('button',{name:'Open Agent007'}).click();
+    const reopened=electron.waitForEvent('window');
+    await pet.getByRole('button',{name:'Full scanner'}).click();
+    const relaunched=await reopened;
     await relaunched.getByText('Signed policy active for desktop checks.').waitFor();
     await relaunched.locator('#text').fill(url);
     await relaunched.locator('#check-open').click();
     await relaunched.getByRole('heading',{name:'Verified threat'}).waitFor();
-    await electron.close(); electron=undefined;
+    await relaunched.close();
+
+    if(process.platform==='linux'&&process.env.AGENT007_TEST_WINDOW_OCR==='1'){
+      const fixtureWindow=electron.waitForEvent('window');
+      await electron.evaluate(async({BrowserWindow})=>{
+        const window=new BrowserWindow({x:40,y:40,width:820,height:480,title:'OCR sample',backgroundColor:'#ffffff'});
+        await window.loadURL('data:text/html,'+encodeURIComponent('<title>OCR sample</title>'
+          +'<body style="font:32px sans-serif;margin:42px;color:#111;background:#fff">'
+          +'<p>URGENT: Your bank account is blocked.</p><p>Verify your account at</p><p>https://demobank-verify.example/login</p></body>'));
+      });
+      const fixturePage=await fixtureWindow;
+      await pet.getByRole('button',{name:'Watch an app window'}).click();
+      await pet.locator('#window-status').filter({hasText:/\S/}).waitFor({timeout:7000});
+      assert.match(await pet.locator('#window-status').textContent(),/Choose the app window/);
+      await pet.getByRole('option',{name:'OCR sample'}).waitFor({state:'attached',timeout:7000});
+      await pet.getByRole('combobox',{name:'App window to watch'}).selectOption({label:'OCR sample'});
+      await pet.getByRole('button',{name:'Start',exact:true}).click();
+      await pet.locator('#notice').filter({hasText:/App window.*Suspicious/}).waitFor({timeout:18_000});
+      assert.doesNotMatch(await pet.locator('#notice').textContent(),/demobank-verify\.example/);
+      await pet.getByRole('button',{name:'Stop window checks'}).click();
+      await pet.getByText('Window checks stopped.').waitFor();
+      await fixturePage.close();
+      console.log('Desktop window watch passed: selected-window capture, local OCR, coded verdict and stop.');
+    }
 
     const payload=Buffer.from(JSON.stringify({type:'explain',assessment:{
       verdict:'suspicious',action:'verify_payment',coverage:{content:'observed'},

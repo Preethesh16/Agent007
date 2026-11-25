@@ -1,5 +1,6 @@
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
+import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import { basename, join } from 'node:path';
 import { MAX_MIME, parseEmail } from '../core/email';
 import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../core/model';
@@ -9,9 +10,20 @@ import { activeReputationMatch, assess, isScanRequest, MAX_TEXT, parseTarget, ty
 import { nativeStatusLabels } from './native-status-labels';
 import { nativeStatusPath, readNativeStatus } from './native-status';
 import { connectNativeHost } from './native-messaging';
+import { serveCompanion } from './companion-bridge';
+import {companionNotice} from '../core/companion';
+import {ocrCommand,readWindowText} from './window-ocr';
 
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
+let companion:BrowserWindow|undefined;
+let bridge:ReturnType<typeof serveCompanion>|undefined;
+let expanded=false;
+let captureOptions:{sources:Electron.DesktopCapturerSource[];until:number}|undefined;
+let captureTarget:Electron.DesktopCapturerSource|undefined;
+let captureSession:AbortController|undefined;
+let ocrBusy=false;
+let lastWindowDigest='';
 let policy: Policy | undefined;
 let policyVersion = 0;
 let policyQueue=Promise.resolve();
@@ -92,6 +104,87 @@ function sender(event: Electron.IpcMainInvokeEvent) {
     throw new Error('Untrusted desktop request.');
   }
 }
+function positionCompanion() {
+  if(!companion||companion.isDestroyed()) return;
+  const {x,y,width,height}=screen.getDisplayMatching(companion.getBounds()).workArea;
+  const w=Math.min(width,expanded?370:76);
+  const h=Math.min(height,expanded?380:76);
+  companion.setBounds({x:x+Math.max(0,width-w-16),y:y+Math.max(0,height-h-14),width:w,height:h});
+}
+function showCompanion() {
+  if(companion&&!companion.isDestroyed()){companion.showInactive();return;}
+  expanded=false;
+  const area=screen.getPrimaryDisplay().workArea;
+  companion=new BrowserWindow({x:area.x+area.width-92,y:area.y+area.height-90,width:76,height:76,
+    title:'Agent007 Companion',show:false,frame:false,transparent:true,resizable:false,skipTaskbar:true,
+    alwaysOnTop:true,hasShadow:false,webPreferences:{preload:join(__dirname,'preload.cjs'),partition:'agent007-companion',contextIsolation:true,sandbox:true,nodeIntegration:false}});
+  companion.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  companion.webContents.on('will-navigate',event=>event.preventDefault());
+  companion.once('closed',()=>{stopWindowCapture();companion=undefined;});
+  const contents=companion.webContents;
+  contents.session.setPermissionRequestHandler((requester,permission,permit,details)=>
+    permit(requester===contents&&permission==='display-capture'&&details.isMainFrame&&!!captureTarget));
+  contents.session.setDisplayMediaRequestHandler((request,permit)=>{
+    const target=captureTarget;
+    if(!target||request.frame!==contents.mainFrame||!request.userGesture||!request.videoRequested||request.audioRequested){permit(null);return;}
+    captureTarget=undefined;
+    captureSession=new AbortController();
+    permit({video:target});
+  });
+  companion.once('ready-to-show',()=>{positionCompanion();companion?.showInactive();});
+  void companion.loadFile(join(__dirname,'companion.html'));
+}
+function companionSender(event:Electron.IpcMainInvokeEvent){
+  if(!companion||event.sender!==companion.webContents||event.senderFrame!==companion.webContents.mainFrame)
+    throw new Error('Untrusted companion request.');
+}
+ipcMain.handle('companion-toggle',(event,open:unknown)=>{
+  companionSender(event);expanded=open===true;positionCompanion();
+});
+ipcMain.handle('companion-settings',event=>{companionSender(event);show();});
+ipcMain.handle('companion-scan',(event,request:unknown)=>{companionSender(event);return allowedScan(request);});
+ipcMain.handle('companion-email',async(event,bytes:unknown)=>{
+  companionSender(event);
+  if(!(bytes instanceof ArrayBuffer)||bytes.byteLength>MAX_MIME) throw new Error('Choose an original .eml under 5 MiB.');
+  return allowedScan(await parseEmail(new Uint8Array(bytes)));
+});
+ipcMain.handle('companion-current',event=>{companionSender(event);return bridge?.current();});
+function stopWindowCapture(){
+  captureSession?.abort();captureSession=undefined;captureOptions=undefined;captureTarget=undefined;lastWindowDigest='';
+}
+ipcMain.handle('companion-windows',async event=>{
+  companionSender(event);
+  if(process.platform!=='linux') throw new Error('Local window checks are available on Linux.');
+  await access(ocrCommand).catch(()=>{throw new Error('Install Tesseract and its English data to check a desktop window.');});
+  stopWindowCapture();
+  const sources=(await desktopCapturer.getSources({types:['window'],thumbnailSize:{width:0,height:0}}))
+    .filter(source=>source.id.startsWith('window:')&&source.name&&!source.name.startsWith('Agent007')).slice(0,40);
+  captureOptions={sources,until:Date.now()+60_000};
+  return sources.map(({id,name})=>({id,name:name.slice(0,100)}));
+});
+ipcMain.handle('companion-window-select',(event,id:unknown)=>{
+  companionSender(event);
+  const source=captureOptions&&captureOptions.until>Date.now()&&captureOptions.sources.find(item=>item.id===id);
+  if(!source) throw new Error('Choose an available app window.');
+  captureTarget=source;captureOptions=undefined;
+});
+ipcMain.handle('companion-window-frame',async(event,pixels:unknown)=>{
+  companionSender(event);
+  const active=captureSession;
+  if(!active||ocrBusy||!(pixels instanceof ArrayBuffer)||!pixels.byteLength||pixels.byteLength>1024*1024) return;
+  ocrBusy=true;
+  try {
+    const text=(await readWindowText(pixels,AbortSignal.any([active.signal,AbortSignal.timeout(3500)]))).trim();
+    if(active!==captureSession||!text) return;
+    const digest=createHash('sha256').update(text).digest('hex');
+    if(digest===lastWindowDigest) return;
+    lastWindowDigest=digest;
+    const result=await assess({kind:'sms',text},url=>exactLookup(policy,url));
+    if(active===captureSession&&(['verified_threat','suspicious'].includes(result.verdict)||/https?:\/\//i.test(text)))
+      return companionNotice(result,'window');
+  } finally {ocrBusy=false;}
+});
+ipcMain.handle('companion-window-stop',event=>{companionSender(event);stopWindowCapture();});
 ipcMain.handle('scan', (event, request: unknown, model: unknown) => {
   sender(event);
   return allowedScan(request).then(assessment=>offerExplanation(assessment,model===true));
@@ -175,7 +268,7 @@ ipcMain.handle('open', async (event, code: unknown) => {
 });
 
 if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-extension:\/\/[a-p]{32}\/$/.test(arg))) {
-  connectNativeHost(() => app.exit(Number(process.exitCode ?? 0)));
+  connectNativeHost(() => app.exit(Number(process.exitCode ?? 0)),app.getPath('userData'));
 } else {
   const primary = app.requestSingleInstanceLock();
   if (!primary) app.quit();
@@ -183,7 +276,12 @@ if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-ex
     app.on('second-instance', show);
     app.whenReady().then(async () => {
       await restorePolicy();
-      show();
+      bridge=serveCompanion(app.getPath('userData'),report=>{
+        if(companion&&!companion.isDestroyed()) companion.webContents.send('companion-notice',report);
+      });
+      screen.on('display-metrics-changed',positionCompanion);
+      screen.on('display-removed',positionCompanion);
+      showCompanion();
       globalShortcut.register('CommandOrControl+Shift+7', show);
       try {
         tray = new Tray(nativeImage.createFromPath(join(__dirname,'icon.png')));
@@ -195,12 +293,16 @@ if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-ex
         const timer=setInterval(()=>void refreshTooltip(),5000);
         timer.unref();
         app.once('will-quit',()=>clearInterval(timer));
-        tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Agent007', click:show},{label:'Quit', click:() => app.quit()}]));
+        tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Agent007', click:show},
+          {label:'Show or hide companion',click:()=>{
+            if(companion?.isVisible()){stopWindowCapture();companion.webContents.send('companion-window-end');companion.hide();}
+            else showCompanion();
+          }},{label:'Quit', click:() => app.quit()}]));
         tray.on('click', show);
       } catch { /* A desktop session may not provide a tray. */ }
     });
     app.on('activate', show);
     app.on('window-all-closed', () => { if (!tray) app.quit(); });
-    app.on('will-quit', () => globalShortcut.unregisterAll());
+    app.on('will-quit', () => {stopWindowCapture();globalShortcut.unregisterAll();bridge?.close();});
   }
 }

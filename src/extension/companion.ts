@@ -1,0 +1,114 @@
+import { companionNotice } from '../core/companion';
+import { parseTarget, type Assessment, type ScanRequest } from '../core/scan';
+import { captureVisibleChat, chatHost, chatOrigins } from './chat-capture';
+import { webmailHosts } from './capture';
+
+export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>,
+  website:(tabId:number)=>Promise<{request:ScanRequest}>) {
+  let port:chrome.runtime.Port|undefined;
+  let connected=false;
+  let timer:ReturnType<typeof setInterval>|undefined;
+  let busy=false;
+  let lastDocument='';
+  const scans=new Set<string>();
+  const disconnect=()=>{
+    connected=false;
+    clearInterval(timer);
+    const previous=port;port=undefined;previous?.disconnect();
+    lastDocument='';scans.clear();
+  };
+  async function active(){
+    const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true});
+    return tab;
+  }
+  async function watch(link:chrome.runtime.Port){
+    if(busy||port!==link||!connected) return;
+    busy=true;
+    try {
+      const {chatWatch}=await chrome.storage.local.get('chatWatch');
+      if(chatWatch!==true||!await chrome.permissions.contains({origins:chatOrigins})) return;
+      const tab=await active();
+      const parsed=tab?.url&&parseTarget(tab.url);
+      if(tab?.id===undefined||!parsed||!chatHost(parsed.hostname)) return;
+      const [execution]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:captureVisibleChat});
+      const snapshot=execution?.result;
+      if(!snapshot||port!==link||!connected) return;
+      if(lastDocument!==execution.documentId){lastDocument=execution.documentId;scans.clear();}
+      for(const text of snapshot.messages){
+        const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))).join(',');
+        if(scans.has(digest)) continue;
+        if(scans.size>=64) scans.delete(scans.values().next().value!);
+        scans.add(digest);
+        const assessment=await scan({kind:'sms',text});
+        if(!['verified_threat','suspicious'].includes(assessment.verdict)&&!/https?:\/\//i.test(text)) continue;
+        if(port!==link||!connected||!(await chrome.storage.local.get('chatWatch')).chatWatch
+          ||!await chrome.permissions.contains({origins:chatOrigins})) return;
+        if((await active())?.id!==tab.id) return;
+        link.postMessage({type:'notice',report:companionNotice(assessment,snapshot.source)});
+        break;
+      }
+    } catch { /* A closing or restricted tab can disappear between checks. */ }
+    finally {busy=false;}
+  }
+  const connect=()=>{
+    if(port) return;
+    const next=chrome.runtime.connectNative('org.agent007.model');
+    port=next;
+    next.onDisconnect.addListener(()=>{
+      // Reading lastError acknowledges the native host may be unregistered.
+      void chrome.runtime.lastError;
+      if(port===next) disconnect();
+    });
+    next.onMessage.addListener(message=>{
+      if(port!==next) return;
+      if(message?.type==='companion-disconnected'||message?.ok===false){disconnect();return;}
+      if(message?.type==='companion-ready'){
+        connected=true;
+        clearInterval(timer);
+        timer=setInterval(()=>void watch(next),3500);
+        void watch(next);
+        return;
+      }
+      if(!connected||message?.type!=='check-page'||typeof message.id!=='string') return;
+      void (async()=>{
+        const tab=await active();
+        if(tab?.id===undefined) throw new Error('No active browser tab.');
+        const parsed=parseTarget(tab.url??'');
+        const restricted=parsed&&(chatHost(parsed.hostname)||parsed.hostname===webmailHosts.gmail||webmailHosts.outlook.includes(parsed.hostname));
+        const request:ScanRequest=restricted?{kind:'url',url:parsed.url}:(await website(tab.id)).request;
+        const report=companionNotice(await scan(request),'page');
+        if(port===next) next.postMessage({type:'page-result',id:message.id,report});
+      })().catch(()=>{if(port===next) next.postMessage({type:'page-result',id:message.id});});
+    });
+    next.postMessage({type:'companion-connect'});
+  };
+  async function restore() {
+    const {desktopCompanion}=await chrome.storage.local.get('desktopCompanion');
+    if(desktopCompanion===true&&await chrome.permissions.contains({permissions:['nativeMessaging']})) connect();
+  }
+  chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name==='agent007-companion') void restore().catch(()=>{});});
+  chrome.permissions.onRemoved.addListener(change=>{
+    if(change.permissions?.includes('nativeMessaging')) disconnect();
+  });
+  void chrome.alarms.get('agent007-companion').then(alarm=>{
+    if(!alarm) return chrome.alarms.create('agent007-companion',{periodInMinutes:.5});
+  });
+  void restore().catch(()=>{});
+  return {
+    status:async()=>{
+      const state=await chrome.storage.local.get(['desktopCompanion','chatWatch']);
+      return {enabled:state.desktopCompanion===true,connected,chat:state.chatWatch===true};
+    },
+    toggle:async(enabled:boolean)=>{
+      if(enabled&&!await chrome.permissions.contains({permissions:['nativeMessaging']})) throw new Error('Desktop connection permission is required.');
+      await chrome.storage.local.set({desktopCompanion:enabled});
+      if(enabled) connect();else disconnect();
+    },
+    chat:async(enabled:boolean)=>{
+      if(enabled&&!await chrome.permissions.contains({origins:chatOrigins})) throw new Error('Chat site permission is required.');
+      await chrome.storage.local.set({chatWatch:enabled});
+      scans.clear();
+      if(enabled&&port) void watch(port);
+    },
+  };
+}

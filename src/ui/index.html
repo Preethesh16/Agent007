@@ -28,6 +28,11 @@
 <p id="protection-status" class="hint"></p>
 <p id="os-protection-status" class="hint" aria-live="polite" hidden></p>
 <label id="background-opt" class="check" hidden><input type="checkbox" id="background"> Enable browser background protection</label>
+<div id="companion-opt" hidden>
+  <label class="check"><input type="checkbox" id="connect-companion"> Connect desktop companion</label>
+  <label class="check"><input type="checkbox" id="chat-watch"> Watch visible WhatsApp and Messages chats</label>
+  <p id="companion-status" class="hint" aria-live="polite"></p>
+</div>
 <div class="actions"><button id="policy" type="button" class="secondary">Load signed policy</button><input id="policy-file" hidden type="file" accept="application/json,.json"></div>
 </section>
 <p id="status" role="status"></p>

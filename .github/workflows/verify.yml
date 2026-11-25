@@ -75,9 +75,23 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get install -y --no-install-recommends nftables wireguard-tools openbox x11-utils tesseract-ocr tesseract-ocr-eng
       - run: npm run package:desktop
-      - run: AGENT007_PACKAGED_EXECUTABLE="$PWD/dist/packaged/Agent007-linux-x64/Agent007" xvfb-run -a npm run smoke
-      - run: sudo apt-get install -y --no-install-recommends nftables wireguard-tools
+      - name: Verify the packaged desktop, browser and selected-window OCR
+        run: |
+          export AGENT007_PACKAGED_EXECUTABLE="$PWD/dist/packaged/Agent007-linux-x64/Agent007"
+          export AGENT007_TEST_WINDOW_OCR=1
+          xvfb-run -a bash -ec '
+            openbox &
+            wm_pid=$!
+            trap "kill $wm_pid 2>/dev/null || true" EXIT
+            for attempt in {1..30}; do
+              if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; then break; fi
+              sleep .1
+            done
+            xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"
+            npm run smoke
+          '
       - name: Verify the Linux service definition
         run: |
           unit_dir="$(mktemp -d)"

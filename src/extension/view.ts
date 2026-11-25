@@ -1,7 +1,8 @@
 import { modelPreview } from '../core/model';
 import type { Assessment } from '../core/scan';
 import { byId, content, kind, render, task } from '../ui/render';
-type State={enabled:boolean;policy:boolean;active:number};
+import { chatOrigins } from './chat-capture';
+type State={enabled:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean}};
 let scanGeneration=0;
 async function request<T>(message:unknown):Promise<T>{
   const reply=await chrome.runtime.sendMessage(message);
@@ -56,8 +57,29 @@ async function showStatus(){
   byId('protection-status').textContent=s.enabled
     ? `Browser protection enabled · ${s.active} verified URL rule(s) active.`
     : `Manual scans ready · ${s.policy?'signed policy loaded':'no signed policy loaded'}.`;
+  byId<HTMLInputElement>('connect-companion').checked=s.companion.enabled;
+  byId<HTMLInputElement>('chat-watch').checked=s.companion.chat;
+  byId('companion-status').textContent=s.companion.connected?'Desktop companion connected.'
+    :s.companion.enabled?'Waiting for the desktop companion and native host.':'';
 }
-for(const id of ['page','webmail','background-opt']) byId(id).hidden=false;
+for(const id of ['page','webmail','background-opt','companion-opt']) byId(id).hidden=false;
+for(const [id,type,permissions] of [
+  ['connect-companion','companion',{permissions:['nativeMessaging']}],
+  ['chat-watch','chat-watch',{origins:chatOrigins}],
+] as const){
+  const input=byId<HTMLInputElement>(id);
+  input.addEventListener('change',()=>{
+    const enabled=input.checked;
+    const grant=enabled?chrome.permissions.request({...permissions,
+      permissions:'permissions' in permissions?[...permissions.permissions]:undefined}):Promise.resolve(true);
+    void task(input,async()=>{
+      if(!await grant){input.checked=false;throw new Error('Permission declined.');}
+      await request({type,enabled});
+      await showStatus();
+    });
+  });
+}
+setInterval(()=>{if(byId<HTMLInputElement>('connect-companion').checked) void showStatus().catch(()=>{});},2000);
 byId('scan-form').addEventListener('submit',event=>{
   event.preventDefault();
   void task(byId('scan'),async()=>{

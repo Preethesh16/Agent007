@@ -13,13 +13,25 @@ npm ci
 npm start
 ```
 
-Choose an input type and paste a message or URL. Open an original `.eml` for its sender, reply address, actual HTML links and supported attachment metadata. On a URL, **Check and open** requires confirmation and suppresses opening for an exact verified match. The URL detector can warn about a known brand lookalike when another signal supports the finding, such as sign-in wording in the URL. Verified rule matches drive blocking.
+Agent007 opens as a small, always-on-top raccoon in the lower-right corner. Click it to check a pasted or dropped link, message, email text, or original `.eml` file. **Full scanner** opens the detailed controls, including optional model explanations, signed policy and **Check and open**. That action requires confirmation and suppresses opening for an exact verified match.
+
+### Current page and chat alerts
+
+On Linux with the packaged app and the [native host registered](#browser-to-desktop-model), turn on **Connect desktop companion** in the Chrome or Edge extension. **Current browser page** in the raccoon's panel checks the active browser tab when the extension has access to that site. Mail and chat tabs use only their URL for this manual page check. Use the browser's manual mail controls for a specific email.
+
+Enable **Watch visible WhatsApp and Messages chats** separately to check rendered messages in the visible active WhatsApp Web or Google Messages for Web tab. Agent007 samples up to four on-screen message elements about every 3.5 seconds and shows recent results in the raccoon's panel. Suspicious or verified results also light its amber dot. The browser sends the desktop a verdict and a fixed explanation. Message text, sender metadata and chat link URLs stay in the extension. Automatic layout support may vary as those services change.
+
+### Visible desktop messages on Linux
+
+With Tesseract and its English language data installed, use **Watch an app window**, select a window, then choose **Start**. This can check a visible SMS conversation in a phone-mirroring app or a desktop chat. Agent007 extracts text locally, keeps frames in memory, and shows an indicator while capture is enabled. **Stop window checks** ends the capture. Window availability and sharing vary by display server. OCR may miss or misread text, especially small URLs and non-English scripts. The browser integration reads rendered text directly when a supported web chat is available.
+
+Try dropping a courier link, checking a pasted request to change payment details, or inspecting a sign-in page before entering information. A result without clear indicators gives you the available evidence and a verification step.
 
 The desktop applies one signed policy update at a time and checks the active policy again before opening a confirmed URL. A newer policy can block a destination while the optional reputation lookup is in progress.
 
 The generic **Message** input and browser text selections use the same rule-based checks for credential requests, family contact changes, delivery problems and similar message cues. The experimental text classifier runs when you choose **SMS**.
 
-For Chrome or Edge, run `npm run build`, enable developer mode in the browser’s extensions manager and load `dist/extension` unpacked. Use **Ask Agent007** from the context menu, or open the toolbar popup to check the current page or email. **Scan this email** reads one visible message when it can identify it. For a conversation with multiple messages, highlight the text you want to scan within one message. Selected text is checked on its own. You can also export the original email for the desktop. Browser protection is opt-in and separately permissioned. On Gmail and Outlook, use the manual email controls to inspect message content. On other sites, Background protection can show a dismissible warning when a visible sensitive field and suspicious or verified-threat evidence occur together. The warning leaves the page controls available and disappears when protection is paused. Verified navigation rules use the separate browser blocking path.
+For Chrome or Edge, run `npm run build`, enable developer mode in the browser’s extensions manager and load `dist/extension` unpacked. Use **Ask Agent007** from the context menu, or open the toolbar popup to check the current page or email. **Scan this email** reads one visible message when it can identify it. For a conversation with multiple messages, highlight the text you want to scan within one message. You can also export the original email for the desktop. Browser background protection is opt-in. Outside mail and chat sites, it can show a dismissible warning when a visible sensitive field and suspicious or verified-threat evidence occur together. Verified navigation rules use a separate browser blocking path.
 
 An optional **Explain via local Ollama** checkbox sends evidence codes and coverage to Qwen3 on localhost. The model can ask once to review up to two findings already in the scan. The app checks that they belong to the named detector and sends only coded findings and fixed explanations. The detector displays its result immediately. The optional review uses schema-constrained responses and one 24-second deadline across both calls. Late reviews cannot replace a newer result, and the detector’s verdict and approved action stay in force. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling) · [Structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
 
@@ -71,7 +83,7 @@ npm run smoke
 node scripts/native-smoke.mjs
 ```
 
-The desktop smoke needs a display, for example Xvfb on Linux. The native smoke creates an isolated network namespace and uses OpenSSL for a temporary TLS test certificate. The browser test exercises actual Chromium extension rules, a fixture page, privacy of entered credential values, and pause. The dependency, type-check, build and unit jobs run on Linux, Windows and macOS.
+The desktop smoke needs a display, for example Xvfb on Linux. With an X11 window manager and Tesseract installed, set `AGENT007_TEST_WINDOW_OCR=1` to test selected-window capture, recognition and stop. The native network smoke creates an isolated network namespace and uses OpenSSL for a temporary TLS test certificate. The browser smoke uses controlled webmail and chat layouts and tests the packaged Linux companion bridge, signed URL rules, privacy and pause. The dependency, type-check, build and unit jobs run on Linux, Windows and macOS.
 
 On Linux with WireGuard tools and kernel support, run `node scripts/linux-routing-smoke.mjs` for the routing checks. This test creates two disposable network namespaces and verifies the local endpoint rule on a WireGuard connection, the separate relay path, and coexistence with another nftables rule.
 
@@ -103,6 +115,8 @@ The [Portuguese transfer audit](research/sms-portuguese-transfer.md) reports res
 The [Kannada stress test](research/sms-kannada-stress.md) reports the results of the local-language credential and account-link checks.
 
 The evaluation's `quality` section reports the legitimate warning rate and the paired recall difference on unlisted fraud for each scan type. It checks the pilot's proposed thresholds of 1% false warnings and a 10 percentage-point recall lift against the strongest baseline within the observed warning budget. The paired intervals are record-level and assume independent observations. To validate the gate, freeze thresholds and baseline choices before testing a representative holdout split by time and campaign.
+
+Website checks use the active page and visible sensitive form destinations, including submit buttons that override the form action. A configured delegated route is scoped to the exact page and action and still goes through the normal signed reputation check. The delegated route in the pilot registry uses fictitious demo domains. SBI's official banking domains include the documented migration domains. [SBI internet banking](https://sbi.bank.in/web/personal-banking/digital/internet-banking) · [SBI security booklet](https://sbi.bank.in/documents/16012/1557541/SBI_INFO_SEC_BOOKLET_V11%2B-%2BEnglish.pdf/56639b39-ea7e-81f4-8957-f388982be13d)
 
 ### Desktop bundle
 
