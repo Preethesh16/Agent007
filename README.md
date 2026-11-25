@@ -125,6 +125,7 @@ To measure scan latency from the button to the result, run `node scripts/benchma
 See the [public SMS audit](research/sms-public-audit.md) for the measured coverage gap on published message corpora. The [candidate comparison](research/sms-candidate-experiment.md) records why the alternative model remains experimental.
 The [Portuguese transfer audit](research/sms-portuguese-transfer.md) reports results on a separate mobile-money benchmark.
 The [Kannada stress test](research/sms-kannada-stress.md) reports the results of the local-language credential and account-link checks.
+The [Spanish email audit](research/email-spanish-audit.md) compares the email detector with a fitted local-language candidate on a later SpaPhish holdout.
 
 The evaluation's `quality` section reports the legitimate warning rate and the paired recall difference on unlisted fraud for each scan type. It checks the pilot's proposed thresholds of 1% false warnings and a 10 percentage-point recall lift against the strongest baseline within the observed warning budget. The paired intervals are record-level and assume independent observations. To validate the gate, freeze thresholds and baseline choices before testing a representative holdout split by time and campaign.
 
