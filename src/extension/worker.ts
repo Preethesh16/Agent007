@@ -1,6 +1,6 @@
 import { codedAssessment, modelPreview, validateModel } from '../core/model';
 import { addFeedback, readFeedback, readFeedbackCounts } from '../core/feedback';
-import { assess, isScanRequest, parseTarget, type Assessment, type Observation, type ScanRequest } from '../core/scan';
+import { assess, isScanRequest, MAX_TEXT, parseTarget, type Assessment, type Observation, type ScanRequest } from '../core/scan';
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
 import { capture, webmailHosts } from './capture';
 import { showPageWarning } from './warning';
@@ -227,9 +227,20 @@ chrome.contextMenus.onClicked.addListener((info,tab)=>{
   if(info.menuItemId!==mainMenu||tab?.id===undefined) return;
   const id=tab.id;
   void (async()=>{
-    if(info.linkUrl) await record(id,{kind:'url',url:info.linkUrl,text:info.selectionText?.slice(0,16_384)});
-    else if(info.selectionText) await record(id,{kind:'message',text:info.selectionText.slice(0,16_384)});
-    else if(tab.url){
+    if(info.linkUrl) await record(id,{kind:'url',url:info.linkUrl,text:info.selectionText?.slice(0,MAX_TEXT),urlText:''});
+    else if(info.selectionText){
+      const url=tab.url;
+      const text=info.selectionText.slice(0,MAX_TEXT);
+      const [page]=url&&!info.frameId&&info.selectionText.length<=MAX_TEXT
+        ?await chrome.scripting.executeScript({target:{tabId:id},func:capture,
+          args:['selection',webmailHosts,{text,url}]}).catch(()=>[]):[];
+      if(url&&page?.result&&page.documentId) await record(id,page.result,undefined,{url,documentId:page.documentId});
+      else {
+        const current=await chrome.tabs.get(id);
+        if(url&&(current.url!==url||current.status==='loading'||current.pendingUrl&&current.pendingUrl!==url)) throw new Error(pageChanged);
+        await record(id,{kind:'message',text,urlText:''});
+      }
+    } else if(tab.url){
       const page=await pageEvidence(id,'website');
       if(page.request.url&&page.request.url!==tab.url) throw new Error(pageChanged);
       await record(id,page.request,undefined,{url:tab.url,documentId:page.documentId});

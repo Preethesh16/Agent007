@@ -196,17 +196,14 @@ try {
           && !document.querySelector('#experimental-advisories').hasAttribute('aria-busy');
       },enabled);
     };
-    const askPage=await browser.newPage();
-    await askPage.goto(origin+'/ask-selection');
-    const selection='ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ತಿಳಿಸಿ.';
-    const asked=await worker.evaluate(async({url,text})=>{
+    const askMenu=({url,text,linkUrl,frameId})=>worker.evaluate(async({url,text,linkUrl,frameId})=>{
       const [tab]=await chrome.tabs.query({url});
       const openPopup=chrome.action.openPopup;
       let requested,timeout;
       const popupRequested=new Promise(done=>{requested=done;});
       chrome.action.openPopup=async()=>requested();
       try{
-        globalThis.agent007MenuClick({menuItemId:'agent007',selectionText:text},tab);
+        globalThis.agent007MenuClick({menuItemId:'agent007',selectionText:text,linkUrl,frameId},tab);
         await Promise.race([popupRequested,new Promise((_,reject)=>{
           timeout=setTimeout(()=>reject(new Error('The Ask handler did not request a popup.')),2500);
         })]);
@@ -216,12 +213,15 @@ try {
         clearTimeout(timeout);
         chrome.action.openPopup=openPopup;
       }
-    },{url:askPage.url(),text:selection});
+    },{url,text,linkUrl,frameId});
+    const askPage=await browser.newPage();
+    await askPage.goto(origin+'/ask-selection');
+    const selection='ನಿಮ್ಮ ಬ್ಯಾಂಕ್ OTP ತಿಳಿಸಿ.';
+    const asked=await askMenu({url:askPage.url(),text:selection});
     assert.equal(asked?.verdict,'suspicious');
     assert.equal(asked.coverage.reputation,'unavailable');
     assert.ok(asked.evidence.some(item=>item.code==='sms_credential_lure'));
     assert.equal(JSON.stringify(asked).includes(selection),false);
-    await askPage.close();
     await popup.locator('#kind').selectOption('sms');
     await popup.locator('#text').fill('Urgent! Demo Bank, verify your account immediately at https://lookalike.example/');
     await popup.locator('#scan').click();
@@ -536,6 +536,20 @@ try {
     await popup.locator('#text').fill('See '+url);
     await popup.locator('#scan').click();
     await popup.getByRole('heading',{name:'Verified threat'}).waitFor();
+    const askUrl=askPage.url();
+    const askSelectedUrl=()=>askMenu({url:askUrl,text:url});
+    assert.equal((await askSelectedUrl()).verdict,'no_clear_indicators');
+    await askPage.evaluate(target=>{
+      document.body.innerHTML=`<p><span>${target}</span><b>/different</b></p>`;
+      getSelection().selectAllChildren(document.querySelector('span'));
+    },url);
+    assert.equal((await askSelectedUrl()).verdict,'no_clear_indicators');
+    await askPage.locator('b').evaluate(suffix=>suffix.replaceWith(document.createElement('br'), 'More details'));
+    assert.equal((await askSelectedUrl()).verdict,'verified_threat');
+    assert.equal((await askMenu({url:askUrl,text:url,frameId:2})).verdict,'no_clear_indicators');
+    assert.equal((await askMenu({url:askUrl,text:url,linkUrl:origin+'/different'})).verdict,'no_clear_indicators');
+    assert.equal((await askMenu({url:askUrl,text:origin+'/different',linkUrl:url})).verdict,'verified_threat');
+    await askPage.close();
     const nextEnvelope=loadBrowserPolicy(5);
     const competing=await popup.evaluate(async value=>Promise.all([
       chrome.runtime.sendMessage({type:'policy',value}),chrome.runtime.sendMessage({type:'policy',value}),

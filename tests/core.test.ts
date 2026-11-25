@@ -319,6 +319,10 @@ test('structured email only checks hrefs and standalone URLs for reputation',asy
 });
 test('prose URL checks preserve original path characters and only verify exact destinations',async()=>{
   const prefix='https://destination.example/verify';
+  for(const kind of ['sms','email','message'] as const){
+    const result=await assess({kind,text:'embedded'+prefix},()=>assert.fail('A URL inside another token cannot be verified'));
+    assert.equal(result.verdict,'no_clear_indicators');
+  }
   for(const suffix of ['.','!',';',')',"'more",'/Ｆile']){
     const original=prefix+suffix;
     const changed=suffix==='/Ｆile'?prefix+'/File':prefix;

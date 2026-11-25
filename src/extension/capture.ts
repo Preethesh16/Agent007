@@ -6,7 +6,7 @@ export const webmailHosts = {
 };
 
 // Chrome serializes this function for isolated-world execution. Keep it self-contained.
-export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): ScanRequest | undefined {
+export function capture(mode: 'website'|'email'|'selection', hosts:typeof webmailHosts, expected?:{text:string;url:string}): ScanRequest | undefined {
   const cap = (s: string | null | undefined, max=16_384) => s?.trim().slice(0,max) || undefined;
   const visible = (element:Element) => element.getClientRects().length>0
     &&element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
@@ -27,76 +27,86 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
       return block;
     };
   };
+  const tokenChar=(char:string|undefined)=>char!==undefined&&/[^\s<>"]/u.test(char);
+  const boundedUrlText=(text:string,max:number,unfinished=false)=>{
+    let end=Math.min(text.length,max);
+    if(unfinished||tokenChar(text[end])) while(end>0&&tokenChar(text[end-1])) end--;
+    return text.slice(0,end);
+  };
+  const destinations=(root:HTMLElement,range?:Range)=>{
+    const links:NonNullable<ScanRequest['links']>=[];
+    let destinationsIncomplete=false;
+    for(const link of root.querySelectorAll<HTMLAnchorElement>('a[href]')){
+      if(range&&!range.intersectsNode(link)||!visible(link)) continue;
+      if(links.length>=16){destinationsIncomplete=true;break;}
+      if(link.href.length>4096){destinationsIncomplete=true;continue;}
+      links.push({url:link.href,label:cap(link.innerText,320)});
+    }
+    let urlText='';
+    const nodes=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+    const textBlock=textBlocks(root);
+    let before:string|undefined, after:string|undefined;
+    const boundary=(position:number)=>{
+      if(position>0) after=' ';
+      else if(position<0||!urlText) before=' ';
+      else if(!/\s$/u.test(urlText)) urlText+='\n';
+    };
+    let previousBlock:Element|undefined;
+    let visited=0;
+    let unfinished=false;
+    for(let node=nodes.nextNode();node&&after===undefined;node=nodes.nextNode()){
+      if(++visited>4096){
+        // An unvisited adjacent node could continue the last URL token.
+        unfinished=true;
+        destinationsIncomplete=true;
+        break;
+      }
+      const position=range?.comparePoint(node,0)??0;
+      if(node instanceof Element){
+        if(node.matches('a[href]')&&visible(node)||node.matches('br')&&node.getClientRects().length) boundary(position);
+        continue;
+      }
+      const parent=node.parentElement;
+      if(!(node instanceof Text)||!node.length||!parent
+        ||parent.closest('a[href],script,style,template,noscript')||!visible(parent)) continue;
+      const block=textBlock(parent);
+      if(previousBlock&&previousBlock!==block) boundary(position);
+      previousBlock=block;
+      if(after!==undefined) break;
+      if(range&&!range.intersectsNode(node)){
+        if(position<0) before=node.substringData(node.length-1,1);
+        else after=node.substringData(0,1);
+        continue;
+      }
+      const start=node===range?.startContainer?range.startOffset:0;
+      const end=node===range?.endContainer?range.endOffset:node.length;
+      if(start>0) before=node.substringData(start-1,1);
+      urlText+=node.substringData(start,Math.min(end-start,16_385-urlText.length));
+      if(end<node.length) after=node.substringData(end,1);
+      if(urlText.length>16_384){destinationsIncomplete=true;break;}
+    }
+    const clippedStart=tokenChar(before)&&tokenChar(urlText[0]);
+    const clippedEnd=urlText.length<=16_384&&tokenChar(after)&&tokenChar(urlText.at(-1));
+    urlText=boundedUrlText(urlText,16_384,unfinished||clippedEnd);
+    if(clippedStart) urlText=urlText.replace(/^[^\s<>"]+/u,'');
+    return {links,urlText,destinationsIncomplete:destinationsIncomplete||clippedStart||clippedEnd};
+  };
+  if(mode==='selection'){
+    const root=document.body;
+    const selected=getSelection();
+    if(!root||!expected||location.href!==expected.url||!selected||selected.rangeCount!==1||selected.isCollapsed
+      ||!root.contains(selected.anchorNode)||!root.contains(selected.focusNode)) return;
+    const text=selected.toString();
+    const comparable=(value:string)=>value.trim().replace(/\s+/gu,' ');
+    if(comparable(text)!==comparable(expected.text)) return;
+    return {kind:'message',text:cap(text),...destinations(root,selected.getRangeAt(0))};
+  }
   if(mode==='email'){
     const selected = getSelection();
-    const tokenChar=(char:string|undefined)=>char!==undefined&&/[^\s<>"]/u.test(char);
-    const boundedUrlText=(text:string,max:number,unfinished=false)=>{
-      let end=Math.min(text.length,max);
-      if(unfinished||tokenChar(text[end])) while(end>0&&tokenChar(text[end-1])) end--;
-      return text.slice(0,end);
-    };
     const gmail=location.hostname===hosts.gmail;
     const selector=gmail?'.adn .a3s.aiL':hosts.outlook.includes(location.hostname)?'[data-testid="message-body"]':undefined;
     if(!selector) return;
     const displayed=Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(visible);
-    const destinations=(root:HTMLElement,range?:Range)=>{
-      const links:NonNullable<ScanRequest['links']>=[];
-      let destinationsIncomplete=false;
-      for(const link of root.querySelectorAll<HTMLAnchorElement>('a[href]')){
-        if(range&&!range.intersectsNode(link)||!visible(link)) continue;
-        if(links.length>=16){destinationsIncomplete=true;break;}
-        if(link.href.length>4096){destinationsIncomplete=true;continue;}
-        links.push({url:link.href,label:cap(link.innerText,320)});
-      }
-      let urlText='';
-      const nodes=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
-      const textBlock=textBlocks(root);
-      let before:string|undefined, after:string|undefined;
-      const boundary=(position:number)=>{
-        if(position>0) after=' ';
-        else if(position<0||!urlText) before=' ';
-        else if(!/\s$/u.test(urlText)) urlText+='\n';
-      };
-      let previousBlock:Element|undefined;
-      let visited=0;
-      let unfinished=false;
-      for(let node=nodes.nextNode();node&&after===undefined;node=nodes.nextNode()){
-        if(++visited>4096){
-          // An unvisited adjacent node could continue the last URL token.
-          unfinished=true;
-          destinationsIncomplete=true;
-          break;
-        }
-        const position=range?.comparePoint(node,0)??0;
-        if(node instanceof Element){
-          if(node.matches('a[href]')&&visible(node)||node.matches('br')&&node.getClientRects().length) boundary(position);
-          continue;
-        }
-        const parent=node.parentElement;
-        if(!(node instanceof Text)||!node.length||!parent
-          ||parent.closest('a[href],script,style,template,noscript')||!visible(parent)) continue;
-        const block=textBlock(parent);
-        if(previousBlock&&previousBlock!==block) boundary(position);
-        previousBlock=block;
-        if(after!==undefined) break;
-        if(range&&!range.intersectsNode(node)){
-          if(position<0) before=node.substringData(node.length-1,1);
-          else after=node.substringData(0,1);
-          continue;
-        }
-        const start=node===range?.startContainer?range.startOffset:0;
-        const end=node===range?.endContainer?range.endOffset:node.length;
-        if(start>0) before=node.substringData(start-1,1);
-        urlText+=node.substringData(start,Math.min(end-start,16_385-urlText.length));
-        if(end<node.length) after=node.substringData(end,1);
-        if(urlText.length>16_384){destinationsIncomplete=true;break;}
-      }
-      const clippedStart=tokenChar(before)&&tokenChar(urlText[0]);
-      const clippedEnd=urlText.length<=16_384&&tokenChar(after)&&tokenChar(urlText.at(-1));
-      urlText=boundedUrlText(urlText,16_384,unfinished||clippedEnd);
-      if(clippedStart) urlText=urlText.replace(/^[^\s<>"]+/u,'');
-      return {links,urlText,destinationsIncomplete:destinationsIncomplete||clippedStart||clippedEnd};
-    };
     if(selected&&!selected.isCollapsed){
       const anchor=displayed.find(body=>body.contains(selected.anchorNode));
       const focus=displayed.find(body=>body.contains(selected.focusNode));

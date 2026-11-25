@@ -39,7 +39,7 @@ The desktop applies one signed policy update at a time and checks the active pol
 
 Editing the input, starting another scan, or closing the full scanner invalidates its pending open confirmation. The desktop checks that confirmation again before handing a URL to the browser.
 
-The generic **Message** input and browser text selections use the same rule-based checks for credential requests, family contact changes, delivery problems and similar message cues. The experimental text classifier runs when you choose **SMS**.
+The generic **Message** input and browser text selections use the same rule-based checks for credential requests, family contact changes, delivery problems and similar message cues. **Ask Agent007** checks a highlighted URL as a destination when it can confirm the complete selection in the page. It can still check the wording when the browser supplies only the selected text. Right-click a clickable link to check its actual destination. The experimental text classifier runs when you choose **SMS**.
 
 Exact URL verification uses the destination as supplied. In prose, punctuation attached to a URL is kept because it can be part of the address. Use **Ask Agent007** on the link itself when sentence punctuation makes its end unclear. [URI delimiters and punctuation](https://www.rfc-editor.org/rfc/rfc3986.html#appendix-C)
 

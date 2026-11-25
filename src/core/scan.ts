@@ -78,9 +78,10 @@ export function isScanRequest(value: unknown): value is ScanRequest {
   return ['email','sms','url','website','message'].includes(r.kind)
     && [r.text,r.url,r.from,r.replyTo].every(v => v === undefined || typeof v === 'string' && v.length <= MAX_TEXT)
     && (r.fromName === undefined || r.kind==='email' && typeof r.fromName === 'string' && r.fromName.length <= 320)
-    && (r.urlText === undefined || (r.kind === 'email' || r.kind === 'sms')
+    && (r.urlText === undefined || r.kind!=='website'
       && typeof r.urlText === 'string' && r.urlText.length <= MAX_TEXT)
-    && (r.destinationsIncomplete === undefined || (r.kind==='email'||r.kind==='website') && typeof r.destinationsIncomplete==='boolean')
+    && (r.destinationsIncomplete === undefined || (r.kind==='email'||r.kind==='website'||r.kind==='message')
+      && typeof r.destinationsIncomplete==='boolean')
     && (r.pageIncomplete === undefined || r.kind==='website' && typeof r.pageIncomplete==='boolean')
     && (r.links === undefined || Array.isArray(r.links) && r.links.length <= 24
       && r.links.every(l => !!l && typeof l.url === 'string' && l.url.length <= MAX_URL
@@ -162,7 +163,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
 
   // Message wording is normalized for heuristics. Exact reputation uses the original URL token.
   const urlText = request.urlText ?? request.text ?? '';
-  const textUrls = website ? [] : urlText.match(/https?:\/\/[^\s<>"]+/giu) ?? [];
+  const textUrls = website ? [] : Array.from(urlText.matchAll(/(?:^|[\s<>"])(https?:\/\/[^\s<>"]+)/giu),match=>match[1]);
   const exactUrls=[request.url, ...(request.links ?? []).map(l => l.url), ...(request.formActions ?? []), ...textUrls];
   const getActions=request.formGetActions??[];
   const urls=[...exactUrls,...getActions];
