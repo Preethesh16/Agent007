@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -8,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const path = '/usr/bin/nft';
+const path = existsSync('/usr/sbin/nft') ? '/usr/sbin/nft' : '/usr/bin/nft';
 function nft(args){return execFileSync(path,args,{encoding:'utf8',stdio:['ignore','pipe','pipe']});}
 const dir=await mkdtemp(join(tmpdir(),'agent007-native-smoke-'));
 const fixture=join(dir,'policy.json');
