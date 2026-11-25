@@ -1,4 +1,5 @@
-import type { Assessment } from '../core/scan';
+import type { Assessment, Kind } from '../core/scan';
+import { feedbackReport, readFeedbackCounts, type Feedback } from '../core/feedback';
 export const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 export const status = (message: string) => { byId('status').textContent = message; };
 export const content = () => byId<HTMLTextAreaElement>('text').value;
@@ -40,6 +41,49 @@ export function render(result: Assessment, open?: () => Promise<void>) {
     button.type='button';
     button.addEventListener('click',()=>{button.disabled=true; void open().catch(error=>status(String(error.message ?? error)));});
   }
+}
+export function hideScanFeedback() {
+  const area=byId('scan-feedback');
+  area.hidden=true;
+  area.replaceChildren();
+}
+export function showScanFeedback(kind:Kind|undefined,result:Assessment,save:(feedback:Feedback)=>Promise<void>) {
+  const report=feedbackReport(result.verdict);
+  if(!kind||!report) return;
+  const area=byId('scan-feedback');
+  const button=document.createElement('button');
+  button.type='button';button.className='secondary';
+  button.textContent=report==='false_warning'?'Report a false warning':'Report a missed scam';
+  const note=document.createElement('p');
+  note.className='hint';note.setAttribute('role','status');
+  note.textContent='Only the report count stays on this device.';
+  button.addEventListener('click',async()=>{
+    button.disabled=true;
+    try {
+      await save({kind,report});
+      note.textContent='Feedback counted on this device.';
+      byId('feedback-summary').dispatchEvent(new Event('feedback-updated'));
+    } catch {
+      note.textContent='Could not save feedback. Try again.';
+      button.disabled=false;
+    }
+  });
+  area.replaceChildren(button,note);
+  area.hidden=false;
+}
+export function showFeedbackCounts(load:()=>Promise<unknown>) {
+  const details=byId<HTMLDetailsElement>('feedback-summary');
+  const counts=byId('feedback-counts');
+  const refresh=async()=>{
+    if(!details.open) return;
+    counts.textContent='Loading…';
+    try {
+      const value=readFeedbackCounts(await load());
+      counts.textContent=Object.keys(value).length?JSON.stringify(value,null,2):'No reports yet.';
+    } catch { counts.textContent='Feedback counts are unavailable.'; }
+  };
+  details.addEventListener('toggle',refresh);
+  details.addEventListener('feedback-updated',refresh);
 }
 export async function task(click: HTMLElement, action: () => Promise<void>) {
   if (click.getAttribute('aria-busy') === 'true') return;

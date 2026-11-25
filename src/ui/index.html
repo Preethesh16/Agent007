@@ -22,6 +22,7 @@
 </form>
 </section>
 <section class="panel" id="result" aria-live="polite" hidden></section>
+<section class="panel" id="scan-feedback" aria-label="Pilot feedback" hidden></section>
 <section class="panel" id="cloud-explanation" aria-label="Cloud explanation" hidden></section>
 <section class="panel" aria-label="Protection settings">
 <h2>Protection settings</h2>
@@ -35,6 +36,7 @@
   <p id="companion-status" class="hint" aria-live="polite"></p>
 </div>
 <div class="actions"><button id="policy" type="button" class="secondary">Load signed policy</button><input id="policy-file" hidden type="file" accept="application/json,.json"></div>
+<details id="feedback-summary"><summary>Local feedback counts</summary><pre id="feedback-counts"></pre></details>
 </section>
 <p id="status" role="status"></p>
 </main>

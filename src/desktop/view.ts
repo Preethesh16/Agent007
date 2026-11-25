@@ -1,6 +1,7 @@
 import { nativeStatusLabels, type DesktopNativeState } from './native-status-labels';
-import type { Assessment, ScanRequest } from '../core/scan';
-import { byId, content, kind, render, task } from '../ui/render';
+import type { Assessment, Kind, ScanRequest } from '../core/scan';
+import type { Feedback } from '../core/feedback';
+import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, task } from '../ui/render';
 type ScanReply = {assessment:Assessment;local?:string;cloud?:{code:string;destination:string;payload:unknown}};
 const api = (window as unknown as {agent007:{
   scan:(request:ScanRequest,model:boolean)=>Promise<ScanReply>;
@@ -11,20 +12,24 @@ const api = (window as unknown as {agent007:{
   policyStatus:()=>Promise<boolean>;
   loadPolicy:()=>Promise<string|null>; checkOpen:(url:string)=>Promise<{assessment:Assessment;code?:string}>;
   open:(ticket:string)=>Promise<void>;
+  feedback:(report:Feedback)=>Promise<void>; feedbackCounts:()=>Promise<unknown>;
 }}).agent007;
+showFeedbackCounts(api.feedbackCounts);
 for (const id of ['paste','original','check-open','model-opt']) byId(id).hidden=false;
 const useModel = () => byId<HTMLInputElement>('model').checked;
 const cloudPanel=byId('cloud-explanation');
 let scanGeneration=0;
 function beginScan(){
+  hideScanFeedback();
   cloudPanel.hidden=true;
   cloudPanel.replaceChildren();
   document.getElementById('local-explanation-status')?.remove();
   return ++scanGeneration;
 }
-function showScan(reply:ScanReply,generation:number) {
+function showScan(reply:ScanReply,generation:number,surface:Kind) {
   if(generation!==scanGeneration) return;
   render(reply.assessment);
+  showScanFeedback(surface,reply.assessment,api.feedback);
   let cloudApplied=false;
   if(reply.local) {
     const status=document.createElement('p');
@@ -79,7 +84,7 @@ byId('scan-form').addEventListener('submit',event=>{
   void task(byId('scan'),async()=>{
     const generation=beginScan();
     const type=kind();
-    showScan(await api.scan(type==='url'?{kind:type,url:content()}:{kind:type,text:content()},useModel()),generation);
+    showScan(await api.scan(type==='url'?{kind:type,url:content()}:{kind:type,text:content()},useModel()),generation,type);
   });
 });
 byId('paste').addEventListener('click',()=>void task(byId('paste'),async()=>{
@@ -87,13 +92,14 @@ byId('paste').addEventListener('click',()=>void task(byId('paste'),async()=>{
 }));
 byId('original').addEventListener('click',()=>void task(byId('original'),async()=>{
   const generation=beginScan();
-  const result=await api.email(useModel());if(result) showScan(result,generation);
+  const result=await api.email(useModel());if(result) showScan(result,generation,'email');
 }));
 byId('check-open').addEventListener('click',()=>void task(byId('check-open'),async()=>{
   const generation=beginScan();
   const result=await api.checkOpen(content());
   if(generation!==scanGeneration) return;
   render(result.assessment,result.code ? ()=>api.open(result.code!) : undefined);
+  showScanFeedback('url',result.assessment,api.feedback);
 }));
 byId('policy').addEventListener('click',()=>void task(byId('policy'),async()=>{
   if(await api.loadPolicy()) protection.textContent='Signed policy loaded for desktop checks.';

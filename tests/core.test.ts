@@ -4,12 +4,24 @@ import test from 'node:test';
 import { assess, isScanRequest, parseTarget, type ScanRequest } from '../src/core/scan';
 import { parseEmail } from '../src/core/email';
 import { companionNotice } from '../src/core/companion';
+import { addFeedback, feedbackReport, readFeedback, readFeedbackCounts } from '../src/core/feedback';
 import { codedAssessment, explainLocally, modelPreview, validateModel } from '../src/core/model';
 import { exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../src/core/policy';
 import { projectWebsite } from '../scripts/website-page-evidence';
 
 const fixture = 'https://verify.example/secure?case=1';
 const noMatch = () => ({state:'observed' as const,match:false});
+test('pilot feedback only counts allowed reports and discards private fields', () => {
+  const report=readFeedback({kind:'sms',report:'false_warning',text:'private fixture',url:'https://private.example/'});
+  assert.deepEqual(report,{kind:'sms',report:'false_warning'});
+  const counts=addFeedback({sms:{false_warning:1,missed_scam:-1,private:'fixture'},unknown:{false_warning:3}},report);
+  assert.deepEqual(counts,{sms:{false_warning:2}});
+  assert.deepEqual(readFeedbackCounts({email:{missed_scam:1.25},website:{missed_scam:1}}),{website:{missed_scam:1}});
+  assert.throws(()=>readFeedback({kind:'unknown',report:'false_warning'}),/Invalid pilot feedback/);
+  assert.throws(()=>readFeedback({kind:'sms',report:'private fixture'}),/Invalid pilot feedback/);
+  assert.equal(feedbackReport('unable_to_assess'),undefined);
+  assert.equal(feedbackReport('no_clear_indicators'),'missed_scam');
+});
 test('URL parsing keeps private suffixes, rejects credentials and normalizes fragments', () => {
   assert.equal(parseTarget('https://fakebank.github.io/login#abc')?.domain,'fakebank.github.io');
   assert.equal(parseTarget('https://bank.example.bad.test/path')?.domain,'bad.test');

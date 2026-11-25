@@ -1,4 +1,5 @@
 import { codedAssessment, modelPreview, validateModel } from '../core/model';
+import { addFeedback, readFeedback, readFeedbackCounts } from '../core/feedback';
 import { assess, isScanRequest, parseTarget, type Assessment, type Observation, type ScanRequest } from '../core/scan';
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
 import { capture, webmailHosts } from './capture';
@@ -13,11 +14,12 @@ const blockPage=chrome.runtime.getURL('blocked.html');
 let rulesQueue=Promise.resolve();
 let warningsQueue=Promise.resolve();
 let pageResultsQueue=Promise.resolve();
+let feedbackQueue=Promise.resolve();
 const warningHistoryKey='pageWarningHistory';
 const repeatWarningMs=15*60_000;
 const navigations=new Map<number,object>();
 type RedirectTarget={token:string;url:string};
-type StoredAssessment=Assessment & {background:boolean};
+type StoredAssessment=Assessment & {background:boolean;kind:ScanRequest['kind']};
 
 async function redirectTargets():Promise<RedirectTarget[]> {
   const {redirectTargets}=await chrome.storage.session.get('redirectTargets');
@@ -128,7 +130,7 @@ async function record(tabId:number, request:ScanRequest, background?:{documentId
       if(!enabled||navigations.get(tabId)!==background.navigation
         ||(result.verdict!=='verified_threat'&&!(experimentalAdvisories&&result.verdict==='suspicious'))) return false;
     }
-    const stored:StoredAssessment={...result,background:!!background};
+    const stored:StoredAssessment={...result,background:!!background,kind:request.kind};
     await chrome.storage.session.set({['result:'+tabId]:stored});
     await chrome.action.setBadgeText({tabId,text:result.verdict==='verified_threat'?'!':result.verdict==='suspicious'?'?':'✓'});
     await chrome.action.setBadgeBackgroundColor({tabId,color:result.verdict==='verified_threat'?'#943638':'#096765'});
@@ -182,6 +184,19 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
   void (async()=>{
     switch(message?.type){
       case 'scan': return scan(message.request);
+      case 'feedback-counts': {
+        await feedbackQueue;
+        return readFeedbackCounts((await chrome.storage.local.get('pilotFeedback')).pilotFeedback);
+      }
+      case 'feedback': {
+        const report=readFeedback(message.report);
+        const update=feedbackQueue.then(async()=>{
+          const {pilotFeedback}=await chrome.storage.local.get('pilotFeedback');
+          await chrome.storage.local.set({pilotFeedback:addFeedback(pilotFeedback,report)});
+        });
+        feedbackQueue=update.catch(()=>{});
+        return update;
+      }
       case 'explain': {
         if(!(await chrome.permissions.contains({permissions:['nativeMessaging']}))) throw new Error('Desktop model permission is required.');
         const result=codedAssessment(message.assessment);

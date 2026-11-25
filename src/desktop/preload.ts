@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('agent007', {
   loadPolicy: () => ipcRenderer.invoke('load-policy'),
   checkOpen: (url: string) => ipcRenderer.invoke('check-open',url),
   open: (ticket: string) => ipcRenderer.invoke('open',ticket),
+  feedback: (report: unknown) => ipcRenderer.invoke('feedback',report),
+  feedbackCounts: () => ipcRenderer.invoke('feedback-counts'),
 });
 contextBridge.exposeInMainWorld('companion',{
   toggle:(open:boolean)=>ipcRenderer.invoke('companion-toggle',open),

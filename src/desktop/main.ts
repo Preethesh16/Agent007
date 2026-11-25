@@ -3,6 +3,7 @@ import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/pr
 import {createHash} from 'node:crypto';
 import { basename, join } from 'node:path';
 import { MAX_MIME, parseEmail } from '../core/email';
+import { addFeedback, readFeedback, readFeedbackCounts } from '../core/feedback';
 import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../core/model';
 import { localWebRisk } from '../core/reputation';
 import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
@@ -27,6 +28,7 @@ let lastWindowDigest='';
 let policy: Policy | undefined;
 let policyVersion = 0;
 let policyQueue=Promise.resolve();
+let feedbackQueue=Promise.resolve();
 let openGeneration = 0;
 let openTicket: {url: string; code: string; expiresAt: number} | undefined;
 const statusPath=nativeStatusPath();
@@ -75,6 +77,17 @@ function allowedScan(request:unknown) {
 }
 
 const policyFile = () => join(app.getPath('userData'),'signed-policy.json');
+const feedbackFile = () => join(app.getPath('userData'),'pilot-feedback.json');
+async function loadFeedback() {
+  try {
+    const file=feedbackFile();
+    if((await stat(file)).size>4096) throw new Error('Pilot feedback file is too large.');
+    return readFeedbackCounts(JSON.parse(await readFile(file,'utf8')));
+  } catch(error) {
+    if((error as NodeJS.ErrnoException).code==='ENOENT') return {};
+    throw error;
+  }
+}
 async function restorePolicy() {
   try {
     const file=policyFile();
@@ -214,6 +227,27 @@ ipcMain.handle('cloud-explain',(event,code:unknown)=>{
   sender(event);
   const assessment=takeExplanation(code,'cloud');
   return endpoint?explainInCloud(endpoint,assessment).catch(()=>undefined):undefined;
+});
+ipcMain.handle('feedback-counts',async event=>{
+  sender(event);
+  await feedbackQueue;
+  return loadFeedback();
+});
+ipcMain.handle('feedback',(event,value:unknown)=>{
+  sender(event);
+  const report=readFeedback(value);
+  const update=feedbackQueue.then(async()=>{
+    const destination=feedbackFile();
+    const counts=addFeedback(await loadFeedback(),report);
+    const pending=destination+'.'+crypto.randomUUID();
+    await mkdir(app.getPath('userData'),{recursive:true});
+    try {
+      await writeFile(pending,JSON.stringify(counts),{mode:0o600,flag:'wx'});
+      await rename(pending,destination);
+    } finally {await rm(pending,{force:true}).catch(()=>{});}
+  });
+  feedbackQueue=update.catch(()=>{});
+  return update;
 });
 ipcMain.handle('os-protection-status',event=>{sender(event);return osProtection();});
 ipcMain.handle('policy-status',event=>{sender(event);return Boolean(policy && policy.expiresAt>Date.now());});

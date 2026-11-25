@@ -188,6 +188,16 @@ try {
     await popup.locator('#text').fill('Urgent! Demo Bank, verify your account immediately at https://lookalike.example/');
     await popup.locator('#scan').click();
     await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
+    await popup.getByRole('button',{name:'Report a false warning'}).click();
+    await popup.getByText('Feedback counted on this device.').waitFor();
+    await popup.getByText('Local feedback counts',{exact:true}).click();
+    await popup.locator('#feedback-counts').filter({hasText:/"false_warning": 1/}).waitFor();
+    await popup.locator('#text').fill('See you tomorrow.');
+    await popup.locator('#scan').click();
+    await popup.getByRole('button',{name:'Report a missed scam'}).click();
+    await popup.locator('#feedback-counts').filter({hasText:/"missed_scam": 1/}).waitFor();
+    assert.deepEqual(await worker.evaluate(async()=>(await chrome.storage.local.get('pilotFeedback')).pilotFeedback),
+      {sms:{false_warning:1,missed_scam:1}});
     if(browserNativeTest){
       let nativePath=executablePath;
       if(process.env.CI){
@@ -548,6 +558,8 @@ try {
     const matchWorker=candidate=>new URL(candidate.url()).hostname===id;
     const restarted=browser.serviceWorkers().find(matchWorker)
       ??await browser.waitForEvent('serviceworker',{predicate:matchWorker,timeout:7000});
+    assert.deepEqual(await restarted.evaluate(async()=>(await chrome.storage.local.get('pilotFeedback')).pilotFeedback),
+      {sms:{false_warning:1,missed_scam:1}});
     await restarted.evaluate(async()=>{
       for(let attempt=0;attempt<50;attempt++){
         if((await chrome.declarativeNetRequest.getSessionRules()).length===1) return;
@@ -600,6 +612,14 @@ try {
     await win.locator('#text').fill('Urgent! Demo Bank, verify your account immediately at https://lookalike.example/');
     await win.locator('#scan').click();
     await win.getByRole('heading',{name:/Suspicious/}).waitFor();
+    const feedback=win.getByRole('button',{name:'Report a false warning'});
+    await feedback.click();
+    await win.getByText('Feedback counted on this device.').waitFor();
+    assert.equal(await feedback.isEnabled(),false);
+    await win.getByText('Local feedback counts',{exact:true}).click();
+    await win.locator('#feedback-counts').filter({hasText:/"false_warning": 1/}).waitFor();
+    const desktopData=await electron.evaluate(({app})=>app.getPath('userData'));
+    assert.deepEqual(JSON.parse(await readFile(join(desktopData,'pilot-feedback.json'),'utf8')),{sms:{false_warning:1}});
     await win.locator('#kind').selectOption('email');
     const explainPayment=async()=>{
       await win.locator('#model').check();

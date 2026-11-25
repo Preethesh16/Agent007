@@ -1,6 +1,6 @@
 import { modelPreview } from '../core/model';
-import type { Assessment } from '../core/scan';
-import { byId, content, kind, render, task } from '../ui/render';
+import type { Assessment, Kind } from '../core/scan';
+import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, task } from '../ui/render';
 import { chatOrigins } from './chat-capture';
 type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean}};
 let scanGeneration=0;
@@ -9,9 +9,11 @@ async function request<T>(message:unknown):Promise<T>{
   if(!reply?.ok) throw new Error(reply?.error??'Extension worker unavailable.');
   return reply.result as T;
 }
-function showResult(result:Assessment,generation:number) {
+showFeedbackCounts(()=>request({type:'feedback-counts'}));
+function showResult(result:Assessment,generation:number,surface:Kind|undefined) {
   if(generation!==scanGeneration) return;
   render(result);
+  showScanFeedback(surface,result,report=>request({type:'feedback',report}));
   if(!result.evidence.length) return;
   const button=document.createElement('button');
   button.type='button';button.className='secondary';button.textContent='Explain with desktop model';
@@ -44,12 +46,13 @@ function showResult(result:Assessment,generation:number) {
   review.append(button,status);
   byId('result').append(review);
 }
-async function scan(message:unknown){
+async function scan(message:unknown,surface:Kind){
   const generation=++scanGeneration;
+  hideScanFeedback();
   const result=byId('result');
   result.replaceChildren();
   result.hidden=true;
-  showResult(await request<Assessment>(message),generation);
+  showResult(await request<Assessment>(message),generation,surface);
 }
 async function showStatus(){
   const s=await request<State>({type:'status'});
@@ -85,11 +88,11 @@ byId('scan-form').addEventListener('submit',event=>{
   event.preventDefault();
   void task(byId('scan'),async()=>{
     const type=kind();
-    await scan({type:'scan',request:type==='url'?{kind:type,url:content()}:{kind:type,text:content()}});
+    await scan({type:'scan',request:type==='url'?{kind:type,url:content()}:{kind:type,text:content()}},type);
   });
 });
-for(const [control,type] of [['page','page'],['webmail','email']]) byId(control).addEventListener('click',()=>
-  void task(byId(control),()=>scan({type})));
+for(const [control,type,surface] of [['page','page','website'],['webmail','email','email']] as const) byId(control).addEventListener('click',()=>
+  void task(byId(control),()=>scan({type},surface)));
 byId('background').addEventListener('change',()=>{
   const input=byId<HTMLInputElement>('background');
   const enabled=input.checked;
@@ -118,6 +121,6 @@ document.body.style.minWidth='390px';
 void task(byId('policy'),async()=>{
   const generation=scanGeneration;
   await showStatus();
-  const latest=await request<Assessment|undefined>({type:'latest'});
-  if(latest) showResult(latest,generation);
+  const latest=await request<(Assessment & {kind:Kind})|undefined>({type:'latest'});
+  if(latest) showResult(latest,generation,latest.kind);
 });
