@@ -38,3 +38,16 @@ A follow-up added advisory checks for linked delivery problems, account restrict
 Re-running the same pinned inputs flagged **895 of 17,664 selected reports (5.07%)**, up from 856 (4.85%). The legacy legitimate cohort still had **5 warnings in 4,517 messages (0.11%)**. The follow-up fused Wilson 95% intervals were **4.75–5.40%** for warnings on selected reports and **0.05–0.26%** for legitimate warnings. Local rules alone flagged 584 reports and zero legitimate messages. The text-only baseline stayed unchanged.
 
 This repeat is a regression comparison on a reused audit set. The coverage shortfall remains large, and the pilot's recall-lift gate remains unverified. The final measurement needs a fresh, representative set with adjudicated scam and legitimate records.
+
+## Indian multilingual stress test
+
+We also ran the offline detector on all 1,580 rows in the [Indian Scam SMS synthetic corpus](https://huggingface.co/datasets/Ridham115/indian-scam-sms-synthetic-audited/blob/45e92c38ba20e973ef3ff5d1893a0a710f622018/README.md) under CC BY 4.0. The input CSV SHA-256 was `45bde5f156a1a42698bab209e32bcd41b3639013d772f644cc3208ed39fb61e2`. The source mixes English, Hindi, and five code-mixed styles. Most labels came from generation and automated rules. Use these results to compare detector behavior on hard negatives and language variants. Deployment accuracy still needs human-adjudicated pilot data.
+
+| Detector | Synthetic scams warned, out of 797 | Synthetic safe messages warned, out of 783 |
+| --- | ---: | ---: |
+| Previous fused detector | 144 (18.07%) | 38 (4.85%) |
+| Fused detector with standalone credential advisories handled | 144 (18.07%) | 35 (4.47%) |
+
+The change excludes a narrow class of standalone safety advice from the positive credential-request check. It preserves checks on a separate request for a code and on a same-sentence exception. The false-warning rate remains above the proposed 1% target on this stress test.
+
+To reproduce, map the source CSV's `row_id`, `topic`, `language`, and `text` to `id`, `campaign`, `language`, and `request.text` in the evaluator JSONL. Set `request.kind` to `sms`, `phase` to `holdout`, and map the source `safe` and `scam` labels to `legitimate` and `fraud`. Run `npm run --silent evaluate -- /path/to/holdout.jsonl`.

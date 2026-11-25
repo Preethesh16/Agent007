@@ -90,6 +90,7 @@ const patterns = {
   install: /(?:install|download|sideload).{0,40}(?:apk|remote access|application|\bapp\b)/iu,
   pressure: /\b(?:urgent|immediately|suspended|blocked|frozen|last chance|act now)\b|तुरंत|ನಿರ್ಬಂಧ/iu,
 };
+const standaloneCredentialAdvisory = /(^|[.!?]\s+)(?:never|do not|don['’]t)\s+(?:share|send|disclose|give|enter|provide|submit)\s+(?:(?:your|the|any|one-time|online|bank|banking|account|login|card)\s+){0,4}(?:otp|pin|password|credentials|verification code)(?:\s*(?:,|\band\b|\bor\b)\s*(?:otp|pin|password|credentials|verification code)){0,4}(?:\s+with\s+(?:anyone|anybody|others))?(?=[.!?](?:\s|$)|$)/giu;
 export async function assess(request: ScanRequest, lookup: Lookup = () => ({state: 'unavailable', match: false}), options: {smsClassifier?:boolean} = {}): Promise<Assessment> {
   if (!isScanRequest(request)) throw new Error('Invalid scan input.');
   const evidence: Observation[] = [];
@@ -102,7 +103,7 @@ export async function assess(request: ScanRequest, lookup: Lookup = () => ({stat
   const body = (request.text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
   const identity = [request.from ?? '',body].join(' ');
   const brand = brands.find(b => b.aliases.test(identity));
-  const account = patterns.account.test(body);
+  const account = patterns.account.test(body.replace(standaloneCredentialAdvisory,'$1'));
   const payment = patterns.payment.test(body);
   const change = /(?:please|must|kindly|need to|effective immediately).{0,25}(?:change|update|replace|use(?:\s+the)?\s+new).{0,35}(?:bank|payment|account).{0,30}(?:details|instructions|number|account)/iu.test(body);
   const smsModel = options.smsClassifier !== false && request.kind === 'sms' && smsSignal(body);

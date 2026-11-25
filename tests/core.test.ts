@@ -31,6 +31,16 @@ test('benign OTP notice and verified-domain bank login do not raise suspicion', 
     sensitiveForm:true,formActions:['https://demobank.example/login']}, noMatch);
   assert.equal(page.verdict,'no_clear_indicators');
 });
+test('standalone credential safety advice does not hide a separate request for the code',async()=>{
+  const advisory='Do not share your account password or OTP. Our bank will never ask.';
+  const safe=await assess({kind:'sms',text:advisory},noMatch);
+  assert.equal(safe.verdict,'no_clear_indicators');
+  assert.equal(safe.evidence.some(item=>item.code==='account_request'),false);
+  const mixed=await assess({kind:'sms',text:advisory+' Send your OTP immediately.'},noMatch);
+  assert.equal(mixed.verdict,'suspicious');
+  const exception=await assess({kind:'sms',text:'URGENT. Do not share your OTP with anyone except our agent.'},noMatch);
+  assert.equal(exception.verdict,'suspicious');
+});
 test('message and site evidence raises suspicion; only confirmed reputation is verified', async () => {
   const input: ScanRequest = {kind:'website',url:fixture,text:'Demo Bank verify account immediately',sensitiveForm:true};
   assert.equal((await assess(input,noMatch)).verdict,'suspicious');
