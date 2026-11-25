@@ -126,7 +126,14 @@ Run `npm run package:desktop` on the target OS to generate a standalone desktop 
 
 ### Browser to desktop model
 
-The browser can request an optional local Ollama explanation after a scan. Use the executable created by `npm run package:desktop` to generate a native host manifest with `node scripts/native-host-manifest.mjs EXTENSION_ID /absolute/path/to/Agent007`. Register the resulting `org.agent007.model.json` in the browser's per-user native host location. Windows uses the browser's native-messaging HKCU registry key pointing to the JSON. Build `native/windows/model-host.cpp` with MSVC as `agent007-model-host.exe`, place it beside the trusted `node.exe` and bundled `dist/native/model-host.cjs`, and point the manifest at `agent007-model-host.exe` on Windows. Enable **Explain with desktop model** explicitly at scan time. The browser sends only coded findings, validates the result again, and keeps the local verdict independently of the model. Follow the [browser registration guide](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) for the host path on your OS.
+The native host connects the Linux companion to Chrome or Edge and can provide optional local Ollama explanations. After loading the unpacked extension, copy its ID from the browser's extensions manager. On Linux, pass the browser's absolute user data directory to register one extension ID in that browser. In `chrome://version`, a profile path ending in `/Default` or `/Profile 1` is inside the user data directory. The helper preserves a different existing registration for review. [Chrome native host locations](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging#native-messaging-host-location)
+
+```sh
+node scripts/native-host-manifest.mjs EXTENSION_ID /absolute/path/to/Agent007 \
+  --linux-profile /absolute/path/to/browser-user-data
+```
+
+Open the packaged app under the same desktop user and configuration directory as the browser's native host, then enable **Connect desktop companion** in the extension. For a local explanation, choose **Explain with desktop model** after a scan. The browser sends coded findings and keeps the detector's verdict. Omit `--linux-profile` to print the JSON for manual installation. Windows uses the browser's native-messaging HKCU registry key pointing to the JSON. Build `native/windows/model-host.cpp` with MSVC as `agent007-model-host.exe`, place it beside the trusted `node.exe` and bundled `dist/native/model-host.cjs`, and point the manifest at `agent007-model-host.exe` on Windows.
 
 ### Test on a Mac
 

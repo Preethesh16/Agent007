@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdir, mkdtemp, cp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { once } from 'node:events';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { _electron, chromium } from 'playwright';
 import electronPath from 'electron';
 
@@ -170,8 +170,6 @@ try {
     await popup.locator('#scan').click();
     await popup.getByRole('heading',{name:/Suspicious/}).waitFor();
     if(browserNativeTest){
-      const registration=join(profile,'NativeMessagingHosts');
-      await mkdir(registration,{recursive:true});
       let nativePath=executablePath;
       if(process.env.CI){
         // The hosted runner lacks Electron's namespace sandbox. This native host opens no renderer.
@@ -179,8 +177,14 @@ try {
         const quoted=executablePath.replaceAll("'", "'\\''");
         await writeFile(nativePath,`#!/bin/sh\nexec '${quoted}' --no-sandbox "$@"\n`,{mode:0o700});
       }
-      const manifest=execFileSync(process.execPath,['scripts/native-host-manifest.mjs',id,nativePath]);
-      await writeFile(join(registration,'org.agent007.model.json'),manifest);
+      const installHost=extensionId=>['scripts/native-host-manifest.mjs',extensionId,nativePath,'--linux-profile',profile];
+      const manifest=execFileSync(process.execPath,installHost(id),{encoding:'utf8'}).trim();
+      assert.equal(manifest,join(profile,'NativeMessagingHosts','org.agent007.model.json'));
+      const registered=await readFile(manifest,'utf8');
+      assert.equal(execFileSync(process.execPath,installHost(id),{encoding:'utf8'}).trim(),manifest);
+      const otherId=(id.startsWith('a')?'b':'a')+id.slice(1);
+      assert.equal(spawnSync(process.execPath,installHost(otherId)).status,1);
+      assert.equal(await readFile(manifest,'utf8'),registered);
       await popup.locator('#kind').selectOption('email');
       await popup.locator('#text').fill('Urgent. Please update the bank account details for your next payment. fixture-secret-740');
       await popup.locator('#scan').click();
