@@ -132,10 +132,20 @@ try {
     }\n`;
     await writeFile(builtWorker,menuProbe+workerCode);
     const profile=join(temporary,'chrome');
-    browser=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,
+    const installedBrowser=process.env.AGENT007_BROWSER_EXECUTABLE;
+    browser=await chromium.launchPersistentContext(profile,{headless:true,
       env:{...process.env,XDG_CONFIG_HOME:desktopConfig,AGENT007_OLLAMA_PORT:String(server.address().port)},
-      args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
-    const worker=browser.serviceWorkers()[0]??await browser.waitForEvent('serviceworker');
+      ...(installedBrowser ? {executablePath:installedBrowser,ignoreDefaultArgs:['--disable-extensions'],
+        args:['--enable-unsafe-extension-debugging']} : {channel:'chromium',
+        args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]})});
+    let loadedId;
+    if(installedBrowser) {
+      const devtools=await browser.browser().newBrowserCDPSession();
+      try {({id:loadedId}=await devtools.send('Extensions.loadUnpacked',{path:extension}));}
+      finally {await devtools.detach();}
+    }
+    const isFixture=worker=>!loadedId||new URL(worker.url()).hostname===loadedId;
+    const worker=browser.serviceWorkers().find(isFixture)??await browser.waitForEvent('serviceworker',{predicate:isFixture});
     const id=new URL(worker.url()).hostname;
     const popup=await browser.newPage();
     await popup.goto('chrome-extension://'+id+'/index.html');

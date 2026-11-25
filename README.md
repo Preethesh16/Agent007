@@ -124,6 +124,8 @@ The [weighted URL audit](research/url-weighted-audit.md) compares separately fit
 
 Run `npm run package:desktop` on the target OS to generate a standalone desktop bundle under `dist/packaged`. Platform-native protection is installed separately. These bundles are built for pilot development. Use your platform signing and distribution process for a production release.
 
+The browser smoke test defaults to Playwright Chromium. To exercise an installed browser that supports the DevTools extension API, set `AGENT007_BROWSER_EXECUTABLE` to its absolute executable path and run `npm run smoke -- --browser-only`. The test enables extension debugging in a temporary profile, loads its own extension copy and serves controlled site fixtures. [DevTools Extensions API](https://chromedevtools.github.io/devtools-protocol/tot/Extensions/)
+
 ### Browser to desktop model
 
 The native host connects the Linux companion to Chrome or Edge and can provide optional local Ollama explanations. After loading the unpacked extension, copy its ID from the browser's extensions manager. On Linux, pass the browser's absolute user data directory to register one extension ID in that browser. In `chrome://version`, a profile path ending in `/Default` or `/Profile 1` is inside the user data directory. The helper preserves a different existing registration for review. [Chrome native host locations](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging#native-messaging-host-location)
