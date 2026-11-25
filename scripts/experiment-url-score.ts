@@ -111,13 +111,25 @@ function rate(hits:number,total:number){
 
 async function report(rows:Row[],warn:(row:Row)=>boolean){
   let fraud=0,benign=0,modelFraud=0,modelBenign=0,baselineFraud=0,baselineBenign=0;
+  const benignDomains=new Set<string>();
+  const phishingDomains=new Set<string>();
+  const modelBenignDomains=new Set<string>();
+  const modelPhishingDomains=new Set<string>();
+  const baselineBenignDomains=new Set<string>();
+  const baselinePhishingDomains=new Set<string>();
   for(const row of rows){
     const baseline=row.siteBaseline??((await assess({kind:'url',url:row.url})).verdict==='suspicious');
     const candidate=warn(row);
     if(row.fraud){
       fraud++;modelFraud+=Number(candidate);baselineFraud+=Number(baseline);
+      phishingDomains.add(row.domain);
+      if(candidate) modelPhishingDomains.add(row.domain);
+      if(baseline) baselinePhishingDomains.add(row.domain);
     } else {
       benign++;modelBenign+=Number(candidate);baselineBenign+=Number(baseline);
+      benignDomains.add(row.domain);
+      if(candidate) modelBenignDomains.add(row.domain);
+      if(baseline) baselineBenignDomains.add(row.domain);
     }
   }
   const falseWarning=rate(modelBenign,benign);
@@ -137,6 +149,10 @@ async function report(rows:Row[],warn:(row:Row)=>boolean){
       conservativePrecisionScenario:fewerTrueWarnings/(fewerTrueWarnings+moreFalseWarnings)};
   });
   return {domains:new Set(rows.map(row=>row.domain)).size,
+    warningsByDomain:{
+      benign:{total:benignDomains.size,weighted:modelBenignDomains.size,shipped:baselineBenignDomains.size},
+      phishing:{total:phishingDomains.size,weighted:modelPhishingDomains.size,shipped:baselinePhishingDomains.size},
+    },
     staticPage:websiteMode?{clipped:rows.filter(row=>row.clipped).length,
       observed:pageProperties.map(code=>({code,count:rows.filter(row=>row.features[names.indexOf(code)]===1).length}))}:undefined,
     weighted:{falseWarning,recall,prevalenceScenarios},
