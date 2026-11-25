@@ -17,6 +17,7 @@ const input=await readFile(custom??'research/evaluation-fixtures.jsonl','utf8');
 const rows=input.trim().split('\n').map(line=>JSON.parse(line) as InputRow);
 const ids=new Set<string>();
 const phases=new Map<string,InputRow['phase']>();
+const smsTemplates=new Map<string,InputRow['phase']>();
 for(const row of rows){
   if(!row.id||ids.has(row.id)||!row.campaign||!row.language||!['development','holdout'].includes(row.phase)
     ||!['legitimate','fraud'].includes(row.label)||!isScanRequest(row.request)
@@ -27,6 +28,15 @@ for(const row of rows){
   ids.add(row.id);
   if(phases.has(row.campaign)&&phases.get(row.campaign)!==row.phase) throw new Error('Campaign overlaps phases.');
   phases.set(row.campaign,row.phase);
+  if(row.request.kind==='sms'&&row.request.text?.trim()){
+    const template=row.request.text.normalize('NFKC').toLowerCase()
+      .replace(/(?:https?:\/\/|\bwww\.)[^\s<>"']+/gu,' <url> ')
+      .replace(/\p{Nd}+/gu,' <digits> ')
+      .replace(/\s+/gu,' ').trim();
+    const previous=smsTemplates.get(template);
+    if(previous&&previous!==row.phase) throw new Error('SMS template overlaps phases.');
+    smsTemplates.set(template,row.phase);
+  }
 }
 const candidate=await (async()=>{
   if(candidatePath===undefined) return;

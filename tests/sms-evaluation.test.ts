@@ -52,3 +52,24 @@ test('the SMS audit reports candidate gains and rejects prediction IDs outside t
     assert.match(run().stderr,/Invalid SMS candidate predictions/);
   } finally {await rm(directory,{recursive:true,force:true});}
 });
+
+test('SMS template overlap is detected across different campaign IDs',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'agent007-split-'));
+  try {
+    const audit=join(directory,'audit.jsonl');
+    const development={id:'dev',campaign:'case-a',language:'en',phase:'development',label:'legitimate',
+      request:{kind:'sms',text:'Case 42: Open https://first.example/notice'}};
+    const holdout={...development,id:'test',campaign:'case-b',phase:'holdout',
+      request:{kind:'sms',text:'ＣＡＳＥ 99:  Open https://other.example/new'}};
+    const run=async(rows:object[])=>{
+      await writeFile(audit,rows.map(row=>JSON.stringify(row)).join('\n'));
+      return spawnSync(process.execPath,['--import','tsx','scripts/evaluate.ts',audit],{encoding:'utf8'});
+    };
+    const leaked=await run([development,holdout]);
+    assert.notEqual(leaked.status,0);
+    assert.match(leaked.stderr,/SMS template overlaps phases/);
+    assert.doesNotMatch(leaked.stderr,/other\.example|first\.example/);
+    const independent=await run([development,{...holdout,request:{kind:'sms',text:'See you on Monday.'}}]);
+    assert.equal(independent.status,0,independent.stderr);
+  } finally {await rm(directory,{recursive:true,force:true});}
+});
