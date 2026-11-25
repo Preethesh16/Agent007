@@ -138,7 +138,9 @@ struct EndpointPolicyStore {
     private func readFloor() throws -> EndpointPolicyFloor? {
         let bytes: Data
         do { bytes = try Self.readBytes(at: floorURL, limit: 256) }
-        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
         guard let floor = try? JSONDecoder().decode(EndpointPolicyFloor.self, from: bytes),
               (1...largestSafePolicyInteger).contains(floor.version), floor.digest.count == 32 else {
             throw InstallError.invalidCheckpoint
