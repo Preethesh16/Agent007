@@ -520,6 +520,34 @@ test('Kannada account restrictions corroborate a direction to use a link',async(
   assert.equal(benign.verdict,'no_clear_indicators');
 });
 
+test('credential replies, disputed-transaction callbacks and incomplete link instructions stay advisory',async()=>{
+  const cases=[
+    ['Demo Bank security check. Reply with your OTP.','sms_credential_lure'],
+    ['बैंक खाते का ओटीपी भेजें।','sms_credential_lure'],
+    ['Bank account update. OTP bhejo.','sms_credential_lure'],
+    ['A card purchase was reported. If this was not you, call this number: +1 202 555 0144.','sms_callback_lure'],
+    ['Your bank account is suspended. Click the link to continue.','sms_account_lure'],
+  ];
+  for(const [text,code] of cases){
+    for(const kind of ['sms','message'] as const){
+      const result=await assess({kind,text},()=>assert.fail('No complete URL to verify'));
+      assert.equal(result.verdict,'suspicious');
+      assert.equal(result.action,'verify_independently');
+      assert.ok(codedAssessment(result)?.evidence.some(item=>item.code===code));
+      assert.doesNotMatch(JSON.stringify(companionNotice(result,'messages')),/555 0144/);
+    }
+  }
+  for(const text of [
+    'Bank security reminder. Never reply with your OTP.',
+    'अपने बैंक खाते का ओटीपी कभी भी न भेजें।',
+    'Bank account security. OTP mat bhejo.',
+    'Your account is locked. Do not click the link.',
+    'A card purchase was reported. If this was not you, call the number on your card.',
+  ]){
+    assert.equal((await assess({kind:'message',text},noMatch)).verdict,'no_clear_indicators',text);
+  }
+});
+
 test('untyped Ask selections reach deterministic message cues',async()=>{
   const samples=[
     ['Hi Mum, I have a new number. Message me on WhatsApp.','sms_family_lure'],

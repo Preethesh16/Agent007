@@ -35,6 +35,7 @@ const interpretation:Record<string,string> = {
   sms_payment_lure:'An overdue charge and a destination occur together. Cross-check through the service directly.',
   sms_family_lure:'A family greeting, contact change and request to switch channels occur together. Verify through an established contact.',
   sms_credential_lure:'The message asks for a sensitive banking credential. Verify through the official service.',
+  sms_callback_lure:'A claimed disputed transaction asks for a call to a supplied number. Use an independently known contact.',
   brand_mismatch:'The destination differs from the configured organization domains.',
   brand_domain_lookalike:'A similarity to an organization domain is supporting evidence.',
   link_label_mismatch:'Displayed link text and the actual destination claim different identities.',
@@ -144,7 +145,7 @@ const verdicts = new Set(['verified_threat','suspicious','no_clear_indicators','
 const actions = new Set(['verify_independently','verify_payment','avoid_destination','review_coverage']);
 const sourceKinds = new Set(['email','sms','website','url','message']);
 const reasons = new Set(['verified_url','account_request','payment_request','sms_text_model','sms_delivery_lure','sms_account_lure','sms_payment_lure','sms_family_lure','sms_credential_lure','app_request','urgency',
-  'claimed_brand','reply_mismatch','attachments','attachment_qr','sensitive_form','brand_domain_lookalike','url_sensitive_route','brand_mismatch','link_label_mismatch','form_destination','form_downgrade']);
+  'sms_callback_lure','claimed_brand','reply_mismatch','attachments','attachment_qr','sensitive_form','brand_domain_lookalike','url_sensitive_route','brand_mismatch','link_label_mismatch','form_destination','form_downgrade']);
 
 export function codedAssessment(value: unknown): Assessment | undefined {
   if (!value || typeof value !== 'object') return;

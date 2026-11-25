@@ -63,3 +63,17 @@ With the family contact warning enabled, the detector warned on **439 of 8,180**
 The family warning requires a family greeting, a claimed number or phone change, and a request to switch contacts or channels. It advises checking through a known contact. On the reused audit it raised 24 additional warnings in the 193 family-impersonation reports, moving the overall scam count from 892 to **916 of 17,664** (5.19%). The count in the legacy legitimate cohort stayed at **5 of 4,517**. The synthetic Indian challenge stayed at **144 of 797** scams and **35 of 783** safe messages warned. There are too few legitimate family contact-switch examples here to estimate the new warning's precision. [Australian Cyber Security Centre guidance](https://www.cyber.gov.au/sites/default/files/2025-06/2025_ACSC_How_to_us_the_internet_securely_A_guide_for_seniors.pdf)
 
 For the unmarked public cohort, the measured lift over eligible rules alone is **1.57 percentage points** (record-level interval **1.26–1.88**). The 10-point pilot target remains open. A fresh pilot holdout needs consented, independently labeled messages with original destinations retained privately and legitimate family contact changes represented.
+
+## Link instructions and reply or callback requests
+
+26 November 2026. Compared the detector at `2028672` with a rules-only change to the message evidence used by the fused detector. No classifier weights or thresholds changed. The account restriction rule can now use an explicit English direction to open a link even when the URL is absent, as the earlier Kannada check already did. The other changes detect direct banking credential replies in English, Hindi and mixed scripts, and disputed-transaction messages that direct the reader to a phone number they supply. These observations are advisory. The scanner never infers or verifies a destination from a missing link or a supplied callback number. [FTC text scam advisory](https://consumer.ftc.gov/consumer-alerts/2025/04/unexpected-text-scam) · [RBI KYC guidance](https://www.rbi.org.in/FinancialEducation/FLW2026/English/69656_RBI%20FLW%20KYC%20Fraud%20POSM_Leaflet%20A5.pdf)
+
+| Reused cohort | Scam warnings before | Scam warnings after | Legitimate warnings before | Legitimate warnings after |
+| --- | ---: | ---: | ---: | ---: |
+| UCI and IMC public audit | 921 / 17,664 | 1,839 / 17,664 | 5 / 4,517 | 5 / 4,517 |
+| Indian Scam SMS synthetic audit | 145 / 797 | 152 / 797 | 35 / 783 | 36 / 783 |
+| 14-language Indic synthetic set | 34 / 699 | 34 / 699 | 0 / 699 | 0 / 699 |
+
+On the public audit, the account-link cue produced 917 additional warnings and the callback cue produced one. Warnings rose from 439 to 961 among the 8,180 reports with explicit redaction markers, and from 482 to 878 among the 9,484 selected reports without those markers. No placeholder was replaced with a URL. On the Indian synthetic corpus, credential requests accounted for five additional scam warnings. The callback cue accounted for two additional scam warnings and one additional safe warning. The 14-language holdout was prepared as in the [Kannada stress report](sms-kannada-stress.md).
+
+Public recall reached 10.41% on these selected reports. That is a before-and-after comparison on reused data. The legacy legitimate cohort and the synthetic sets leave current real-world false-warning rates unresolved. The Indian synthetic audit still exceeds the 1% target. Default background advisory settings stay off for the browser's optional chat warnings.

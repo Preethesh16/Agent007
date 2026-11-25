@@ -744,6 +744,11 @@ try {
     await pet.getByRole('textbox',{name:'Link, email or message'}).fill('Urgent: please share your bank OTP now.');
     await pet.getByRole('button',{name:'Check',exact:true}).click();
     await pet.locator('#result').filter({hasText:/Suspicious/}).waitFor();
+    await pet.getByRole('textbox',{name:'Link, email or message'}).fill(
+      'A card purchase was reported. If this was not you, call this number: +1 202 555 0144.');
+    await pet.getByRole('button',{name:'Check',exact:true}).click();
+    await pet.locator('#result').filter({hasText:/A disputed transaction directs you to a number/}).waitFor();
+    assert.doesNotMatch(await pet.locator('#result').textContent(),/555 0144/);
     await pet.evaluate(()=>{
       const dataTransfer=new DataTransfer();
       dataTransfer.items.add(new File([

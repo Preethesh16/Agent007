@@ -14,6 +14,7 @@ const fixedReasons:Record<string,string>={
   sms_payment_lure:'A payment request is paired with a destination.',
   sms_family_lure:'The message asks you to switch to a different contact.',
   sms_credential_lure:'The message asks for a banking credential.',
+  sms_callback_lure:'A disputed transaction directs you to a number in the message.',
   account_request:'The wording asks for account verification or credentials.',
   payment_request:'The wording asks for a payment or changes to payment details.',
 };
