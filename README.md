@@ -21,6 +21,18 @@ An optional **Explain via local Ollama** checkbox sends evidence codes and cover
 
 The packaged Linux build can be started from `dist/packaged/Agent007-linux-x64/Agent007` after running `npm run package:desktop`. That starts manual checks. Browser background protection and the nftables supervisor are separately enabled below.
 
+On Ubuntu 24.04 with AppArmor user namespace restrictions, install the packaged desktop bundle in the root-owned `/opt/agent007/desktop` directory. The bundled AppArmor profile grants user namespace access to the executable at that path so Electron can start with its sandbox enabled. Run the following from the packaged bundle directory as a user with administrator access. [Ubuntu 24.04 release notes](https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions)
+
+```sh
+sudo install -d -m 0755 -o root -g root /opt/agent007/desktop
+sudo cp -R . /opt/agent007/desktop/
+sudo chown -R root:root /opt/agent007/desktop
+sudo chmod -R go-w /opt/agent007/desktop
+sudo install -m 0644 agent007-desktop.apparmor /etc/apparmor.d/agent007-desktop
+sudo apparmor_parser -r /etc/apparmor.d/agent007-desktop
+/opt/agent007/desktop/Agent007
+```
+
 ## Verified policy demo
 
 ```sh
@@ -57,7 +69,7 @@ The desktop smoke needs a display, for example Xvfb on Linux. The native smoke u
 
 ## Pilot status
 
-The desktop/browser app, signed fixture policy and Linux adapter support controlled pilot development. Live threat intelligence and cloud deployments, calibrated multilingual accuracy, and a current real-world evaluation corpus require pilot configuration and validation. Real Gmail and Outlook layouts should be checked with consenting test accounts. The application never fetches arbitrary destinations to score a selected URL.
+The desktop/browser app, signed fixture policy and Linux adapter support controlled pilot development. [Fresh Ubuntu VM results](research/linux-install-validation.md) cover the desktop sandbox and service lifecycle. Live threat intelligence and cloud deployments, calibrated multilingual accuracy, and a current real-world evaluation corpus require pilot configuration and validation. Real Gmail and Outlook layouts should be checked with consenting test accounts. The application never fetches arbitrary destinations to score a selected URL.
 
 ### Windows and macOS adapter source
 

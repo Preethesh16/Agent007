@@ -13,5 +13,10 @@ try {
   await writeFile(join(staging,'package.json'),JSON.stringify({name:'agent007',productName:'Agent007',
     version,description:'Defensive desktop fraud assistant',main:'desktop/main.cjs'}));
   for(const file of await packager({dir:staging,out:resolve('dist/packaged'),name:'Agent007',
-    electronVersion,asar:true,overwrite:true,prune:false})) console.log(file);
+    electronVersion,asar:true,overwrite:true,prune:false})) {
+    if(process.platform==='linux') {
+      await cp('native/linux/agent007-desktop.apparmor',join(file,'agent007-desktop.apparmor'));
+    }
+    console.log(file);
+  }
 } finally {await rm(staging,{recursive:true,force:true});}
