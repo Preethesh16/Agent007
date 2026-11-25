@@ -525,13 +525,32 @@ try {
     await target.reload();
     await warning.getByText('Agent007: suspicious sign-in or payment page').waitFor();
     const downgradePage='https://transport-fixture.example/login';
+    await worker.evaluate(page=>{
+      const execute=chrome.scripting.executeScript.bind(chrome.scripting);
+      chrome.scripting.executeScript=async details=>{
+        const results=await execute(details);
+        const request=results[0]?.result;
+        if(details.args?.[0]==='website'&&request?.url===page) globalThis.agent007WebsiteFixture=request;
+        return results;
+      };
+    },downgradePage);
     await browser.route(downgradePage,route=>route.fulfill({status:200,contentType:'text/html',body:
-      '<form><input autocomplete="section-checkout billing CC-NUMBER" value="private-payment-fixture">'
+      '<h1>Merchant <span style="display:contents">check</span><strong>out</strong></h1>'
+      +'<div id="draft" contenteditable><span>private-editor-fixture</span></div>'
+      +'<div role="textbox">private-aria-fixture</div><textarea>private-textarea-fixture</textarea>'
+      +'<p style="visibility:hidden">private-hidden-fixture</p>'
+      +'<script>getSelection().selectAllChildren(document.getElementById("draft"))</script>'
+      +'<form><input autocomplete="section-checkout billing CC-NUMBER" value="private-payment-fixture">'
       +'<button formaction="http://transport-fixture.example/login">Continue</button>'
       +'<button formaction="https://transport-fixture.example/'+'x'.repeat(4096)+'">Other route</button></form>'
       +'<iframe srcdoc="<input type=password>"></iframe>'}));
     await target.goto(downgradePage);
     await warning.getByText('Agent007: suspicious sign-in or payment page').waitFor();
+    assert.equal(await target.evaluate(()=>getSelection().toString()),'private-editor-fixture');
+    const websiteCapture=await worker.evaluate(()=>globalThis.agent007WebsiteFixture);
+    assert.match(websiteCapture.text,/Merchant checkout/);
+    assert.doesNotMatch(JSON.stringify(websiteCapture),/private-(?:editor|aria|textarea|hidden|payment)-fixture/);
+    assert.equal(websiteCapture.sensitiveForm,true);
     const downgrade=await worker.evaluate(async page=>{
       const [tab]=await chrome.tabs.query({url:page});
       return (await chrome.storage.session.get('result:'+tab.id))['result:'+tab.id];

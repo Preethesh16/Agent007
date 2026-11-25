@@ -72,9 +72,12 @@ test('offline website projection excludes hidden fields and observes external su
     '<title>Demo Bank</title><base href="https://demobank.example/forms/">'
     +'<script>PRIVATE_FIXTURE_SCRIPT</script><form id="login" action="submit">'
     +'<input type="password" value="PRIVATE_FIXTURE_PASSWORD"></form>'
+    +'<div contenteditable="plaintext-only"><span>PRIVATE_FIXTURE_DRAFT</span></div>'
+    +'<div role="textbox">PRIVATE_FIXTURE_EDITOR</div><textarea>PRIVATE_FIXTURE_TEXTAREA</textarea>'
     +'<button form="login" formaction="https://different.example/submit">Continue</button>'
     +'<div hidden><form action="https://hidden.example/"><input type="password"></form></div>');
   assert.doesNotMatch(JSON.stringify(request),/PRIVATE_FIXTURE|hidden\.example/);
+  assert.match(request.text??'',/Demo Bank/);
   assert.deepEqual(request.formGetActions,['https://demobank.example/forms/submit','https://different.example/submit']);
   assert.equal((await assess(request,noMatch)).verdict,'suspicious');
   const story=projectWebsite('https://news.example/story','<form><input type="password" disabled></form>');

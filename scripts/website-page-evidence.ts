@@ -12,7 +12,7 @@ const autocomplete=new Set(['one-time-code','cc-number','current-password','new-
 // Project passive HTML into the nearest static equivalent of the live website request.
 export function projectWebsite(url:string,html:string):ScanRequest {
   const tree=parse(html,{scriptingEnabled:true}) as Node;
-  const stack:Control[]=[{node:tree}];
+  const stack:(Control&{skipText?:boolean})[]=[{node:tree}];
   const forms=new Map<string,Node>();
   const fields:Control[]=[];
   const submitted:Control[]=[];
@@ -26,6 +26,9 @@ export function projectWebsite(url:string,html:string):ScanRequest {
     const {node}=next;
     if(node.nodeName==='iframe'&&!concealed(node)) pageIncomplete=true;
     if(inert.has(node.nodeName)||concealed(node)) continue;
+    const editable=attribute(node,'contenteditable')?.toLowerCase();
+    const skipText=next.skipText||editable===''||editable==='true'||editable==='plaintext-only'
+      ||attribute(node,'role')?.toLowerCase()==='textbox'||['input','textarea','select'].includes(node.nodeName);
     let form=next.form;
     if(node.nodeName==='base'&&!baseSeen){
       const href=attribute(node,'href');
@@ -39,7 +42,7 @@ export function projectWebsite(url:string,html:string):ScanRequest {
       const id=attribute(node,'id');
       if(id&&!forms.has(id)) forms.set(id,node);
     }
-    if(node.nodeName==='#text'&&node.value){
+    if(!skipText&&node.nodeName==='#text'&&node.value){
       const full=node.value.trim();
       const visible=full.slice(0,Math.max(0,MAX_TEXT-characters));
       if(full.length>visible.length) pageIncomplete=true;
@@ -52,7 +55,7 @@ export function projectWebsite(url:string,html:string):ScanRequest {
     if((node.nodeName==='button'&&(!type||type==='submit')||node.nodeName==='input'&&(type==='submit'||type==='image'))
       &&attribute(node,'disabled')===undefined
       &&(attribute(node,'formaction')!==undefined||attribute(node,'formmethod')!==undefined)) submitted.push({node,form});
-    for(let i=(node.childNodes?.length??0)-1;i>=0;i--) stack.push({node:node.childNodes![i],form});
+    for(let i=(node.childNodes?.length??0)-1;i>=0;i--) stack.push({node:node.childNodes![i],form,skipText});
   }
   const owner=(control:Control)=>{
     const id=attribute(control.node,'form');

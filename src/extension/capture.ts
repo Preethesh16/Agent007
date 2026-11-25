@@ -10,10 +10,27 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
   const cap = (s: string | null | undefined, max=16_384) => s?.trim().slice(0,max) || undefined;
   const visible = (element:Element) => element.getClientRects().length>0
     &&element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
-  const selected = getSelection();
-  const selectedText = selected?.toString();
-  const selection = cap(selectedText);
+  const textBlocks=(root:Element)=>{
+    const blocks=new WeakMap<Element,Element>();
+    return (element:Element)=>{
+      let current=element;
+      const inline:Element[]=[];
+      while(current!==root&&!blocks.has(current)&&current.parentElement){
+        const display=getComputedStyle(current).display;
+        if(!display.startsWith('inline')&&display!=='contents') break;
+        inline.push(current);
+        current=current.parentElement;
+      }
+      const block=blocks.get(current)??current;
+      for(const ancestor of inline) blocks.set(ancestor,block);
+      blocks.set(element,block);
+      return block;
+    };
+  };
   if(mode==='email'){
+    const selected = getSelection();
+    const selectedText = selected?.toString();
+    const selection = cap(selectedText);
     const boundedUrlText=(text:string,max:number,unfinished=false)=>{
       let end=Math.min(text.length,max);
       if(unfinished||end<text.length&&/[^\s<>"]/u.test(text[end])){
@@ -36,21 +53,7 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
       }
       let urlText='';
       const nodes=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
-      const blocks=new WeakMap<Element,Element>();
-      const textBlock=(element:Element)=>{
-        let current:Element=element;
-        const inline:Element[]=[];
-        while(current!==root&&!blocks.has(current)&&current.parentElement){
-          const display=getComputedStyle(current).display;
-          if(!display.startsWith('inline')&&display!=='contents') break;
-          inline.push(current);
-          current=current.parentElement;
-        }
-        const block=blocks.get(current)??current;
-        for(const ancestor of inline) blocks.set(ancestor,block);
-        blocks.set(element,block);
-        return block;
-      };
+      const textBlock=textBlocks(root);
       const boundary=()=>{if(urlText&&!/\s$/u.test(urlText)) urlText+='\n';};
       let previousBlock:Element|undefined;
       let visited=0;
@@ -147,10 +150,50 @@ export function capture(mode: 'website'|'email', hosts:typeof webmailHosts): Sca
       else addAction(form,'action',submission==='post');
     }
   }
-  const body=root.innerText;
-  const pageText=[document.title,selection,body.slice(0,15_000)].filter(Boolean).join('\n');
+  const excluded='[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i],[role="textbox" i],input,textarea,select,script,style,template,noscript';
+  let body='';
+  let visited=0;
+  const nodes=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,node=>{
+    visited++;
+    return visited<=4096&&node instanceof Element&&node.matches(excluded)
+      ?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT;
+  });
+  const blockOf=textBlocks(root);
+  const textVisible=(node:Node,parent:Element)=>{
+    if(visible(parent)) return true;
+    const style=getComputedStyle(parent);
+    if(style.display!=='contents'||style.visibility!=='visible') return false;
+    let boxed=parent.parentElement;
+    while(boxed&&getComputedStyle(boxed).display==='contents') boxed=boxed.parentElement;
+    if(!boxed?.checkVisibility({checkOpacity:true})) return false;
+    const range=document.createRange();
+    range.selectNodeContents(node);
+    return range.getClientRects().length>0;
+  };
+  const boundary=()=>{if(body&&!/\s$/u.test(body)) body+='\n';};
+  let previousBlock:Element|undefined;
+  let clippedText=false;
+  // An editable body is itself outside the website text scope.
+  if(!root.isContentEditable&&!root.matches(excluded)){
+    for(let node=nodes.nextNode();node&&visited<=4096&&!clippedText;node=nodes.nextNode()){
+      if(node instanceof Element){
+        if(node.matches('br')&&visible(node)) boundary();
+        continue;
+      }
+      const parent=node.parentElement;
+      if(!parent||!textVisible(node,parent)) continue;
+      const block=blockOf(parent);
+      if(previousBlock&&block!==previousBlock) boundary();
+      previousBlock=block;
+      const raw=node.nodeValue??'';
+      const available=Math.max(0,15_000-body.length);
+      clippedText=raw.length>available;
+      body+=raw.slice(0,available).replace(/\s+/gu,' ');
+    }
+  }
+  const pageText=[document.title,body.slice(0,15_000)].filter(Boolean).join('\n');
   const pageIncomplete=destinationsIncomplete||fields.some(field=>!field.form)
-    ||body.length>15_000||pageText.length>16_384||(selectedText?.length??0)>16_384
+    ||visited>4096||clippedText||body.length>15_000||pageText.length>16_384
     ||Array.from(root.querySelectorAll('iframe')).some(visible);
   const formActions=[...actions].flatMap(([action,exact])=>exact?[action]:[]);
   const formGetActions=[...actions].flatMap(([action,exact])=>exact?[]:[action]);
