@@ -1,6 +1,6 @@
 import type { Action, Assessment, Verdict } from './scan';
 
-export type CompanionSource = 'page'|'whatsapp'|'messages'|'window';
+export type CompanionSource = 'page'|'whatsapp'|'messages'|'window'|'demo-messenger'|'demo-inbox';
 export type CompanionNotice = { source:CompanionSource; verdict:Verdict; action:Action; reason?:string; domain?:string };
 const fixedReasons:Record<string,string>={
   verified_url:'A verified threat rule matches this destination.',

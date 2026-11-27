@@ -73,7 +73,7 @@ document.addEventListener('drop',event=>void (async()=>{
 })());
 function showNotice(report:CompanionNotice){
   noticeSource=report.source;
-  notice.textContent=(report.source==='whatsapp'?'WhatsApp':report.source==='messages'?'Messages':report.source==='window'?'App window':'Browser')
+  notice.textContent=(report.source==='whatsapp'?'WhatsApp':report.source==='messages'?'Messages':report.source==='window'?'App window':report.source==='demo-messenger'?'Demo Messenger':report.source==='demo-inbox'?'Demo Inbox':'Browser')
     +' · '+verdicts[report.verdict]+(report.reason?'\n'+report.reason:'')+'\n'+actions[report.action];
   indicator.hidden=!panel.hidden||!['verified_threat','suspicious'].includes(report.verdict);
   clearTimeout(alertExpiry);

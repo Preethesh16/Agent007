@@ -14,6 +14,7 @@
     "smoke": "node scripts/smoke.mjs",
     "demo:policy": "node scripts/demo-policy.mjs",
     "demo": "node scripts/demo.mjs",
+    "demo:inbound": "npm run build && electron . --inbound-demo",
     "train:sms": "tsx scripts/train-sms.ts",
     "evaluate": "tsx scripts/evaluate.ts",
     "package:desktop": "node scripts/package-desktop.mjs",

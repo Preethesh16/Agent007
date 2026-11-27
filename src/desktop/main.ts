@@ -9,6 +9,7 @@ import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
 import { activeReputationMatch, assess, isScanRequest, parseTarget, previewScanText, type Assessment } from '../core/scan';
 import { nativeStatusLabels } from './native-status-labels';
 import { nativeStatusPath, readNativeStatus } from './native-status';
+import { showInboundDemo } from './inbound-demo';
 import { connectNativeHost } from './native-messaging';
 import { serveCompanion } from './companion-bridge';
 import {companionNotice} from '../core/companion';
@@ -354,6 +355,9 @@ if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-ex
       screen.on('display-metrics-changed',positionCompanion);
       screen.on('display-removed',positionCompanion);
       showCompanion();
+      if(process.argv.includes('--inbound-demo')) showInboundDemo(report=>{
+        if(companion&&!companion.isDestroyed()) companion.webContents.send('companion-notice',report);
+      });
       if(process.argv.includes('--open')) show();
       globalShortcut.register('CommandOrControl+Shift+7', show);
       try {

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'">
+  <title>Agent007 Demo Messenger</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="messenger-demo.js" defer></script>
+</head>
+<body>
+<main>
+  <header><div class="mark" aria-hidden="true">07</div><div><h1>Demo Messenger</h1><p>Simulate messages arriving in a desktop inbox.</p></div></header>
+  <section class="panel" aria-label="Simulated sender">
+    <p>Deliver a sample from the simulated sender. Agent007 checks it as it arrives.</p>
+    <div class="actions">
+      <button id="ordinary" type="button">Deliver ordinary message</button>
+      <button id="suspicious" type="button" class="secondary">Deliver suspicious message</button>
+    </div>
+  </section>
+  <section class="panel" aria-label="Simulated email sender">
+    <h2>Demo Inbox</h2>
+    <div class="actions">
+      <button id="ordinary-email" type="button">Deliver ordinary email</button>
+      <button id="suspicious-email" type="button" class="secondary">Deliver suspicious email</button>
+    </div>
+  </section>
+  <section class="panel" aria-live="polite">
+    <h2>Latest message</h2>
+    <p id="message">Waiting for a message.</p>
+    <p id="assessment" role="status" hidden></p>
+  </section>
+</main>
+</body>
+</html>

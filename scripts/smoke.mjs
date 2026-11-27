@@ -1047,7 +1047,7 @@ try {
     console.log('Browser smoke passed: Ask selection, signed blocking after restart, pause and expiry rechecks, advisory deduplication and scoped webmail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
-    const args=[...(executablePath?[]:[resolve('.')]),...(process.platform==='win32'?[]:['--disable-gpu'])];
+    const args=[...(executablePath?[]:[resolve('.')]),...(process.platform==='win32'?[]:['--disable-gpu']),'--inbound-demo'];
     if(process.platform!=='linux') args.push('--user-data-dir='+join(temporary,'electron'));
     if(process.platform==='linux') args.push('--ozone-platform=x11');
     const nativeStatus=join(temporary,'os-status.json');
@@ -1062,8 +1062,28 @@ try {
     await pet.getByRole('button',{name:'Open Agent007'}).click();
     await pet.locator('#panel').waitFor({state:'visible'});
     // Windows shell z-order can override topmost; test the visible, usable companion there.
-    assert.equal(await electron.evaluate(({BrowserWindow})=>process.platform==='win32'
-      ?BrowserWindow.getAllWindows()[0].isVisible():BrowserWindow.getAllWindows()[0].isAlwaysOnTop()),true);
+    assert.equal(await electron.evaluate(({BrowserWindow})=>{
+      const companion=BrowserWindow.getAllWindows().find(window=>window.webContents.getURL().endsWith('/companion.html'));
+      return process.platform==='win32'?companion?.isVisible():companion?.isAlwaysOnTop();
+    }),true);
+    let messenger;
+    for(let attempt=0;attempt<40&&!messenger;attempt++){
+      messenger=electron.windows().find(page=>page.url().endsWith('/messenger-demo.html'));
+      if(!messenger) await new Promise(done=>setTimeout(done,50));
+    }
+    assert.ok(messenger,'The local demo messenger should open automatically.');
+    await assert.rejects(pet.evaluate(()=>window.agent007Demo.deliver('ordinary')),/Untrusted demo message request/);
+    await messenger.getByRole('button',{name:'Deliver ordinary message'}).click();
+    await messenger.locator('#assessment[data-verdict="no_clear_indicators"]').waitFor();
+    await pet.locator('#notice').filter({hasText:/Demo Messenger.*No clear indicators/}).waitFor();
+    await messenger.getByRole('button',{name:'Deliver suspicious message'}).click();
+    await messenger.locator('#assessment[data-verdict="suspicious"]').waitFor();
+    await pet.locator('#notice').filter({hasText:/Demo Messenger.*Suspicious/}).waitFor();
+    await messenger.getByRole('button',{name:'Deliver suspicious email'}).click();
+    await messenger.locator('#assessment[data-verdict="suspicious"]').waitFor();
+    await pet.locator('#notice').filter({hasText:/Demo Inbox.*Suspicious/}).waitFor();
+    await messenger.close();
+    console.log('Demo Messenger smoke passed: automatic arrival checks and desktop companion alerts.');
     await pet.getByRole('textbox',{name:'Link, email or message'}).fill('Urgent: please share your bank OTP now.');
     await pet.getByRole('button',{name:'Check',exact:true}).click();
     await pet.locator('#result').filter({hasText:/Suspicious/}).waitFor();

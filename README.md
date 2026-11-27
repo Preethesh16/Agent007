@@ -31,6 +31,8 @@ Agent007 opens as a small raccoon in the lower-right corner on X11. Click it to 
 
 ### Automatic inbox previews and address checks
 
+For a phone-free desktop demonstration, run `npm run demo:inbound`, or pass `--inbound-demo` to the packaged launcher. This opens **Demo Messenger** and its simulated email inbox beside the Agent007 companion. Use a **Deliver** button to simulate a sender. Agent007 checks each arrival automatically, updates its companion notice, and sends a system notification when supported. The demo uses local fixtures and no account.
+
 On the automatic monitoring branch, open the extension and enable **Watch Outlook inbox previews** or **Watch Google Messages inbox previews**. Grant access to that service and browser notifications. Keep the signed-in Outlook inbox or paired Google Messages tab open, including in the background. Agent007 samples recognized unread preview rows about every 30 seconds. The first scan establishes a baseline. New or changed previews produce a notification without opening the message. Notifications contain a generic verdict and no message text or sender name. The adapter checks available preview wording and does not confirm destinations from previews. Layout compatibility has been tested with controlled fixtures. Live provider validation requires authenticated accounts and a paired phone.
 
 In the Chrome address bar, type `agent007`, press **Tab**, then enter an HTTP or HTTPS address. With sufficient evidence and no clear indicators, it opens directly. Suspicious or inconclusive addresses show a review page before navigation. Active signed matches have no continue button. Ordinary Chrome navigation still uses the extension's signed blocking rules and page warnings.

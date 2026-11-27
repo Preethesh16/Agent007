@@ -30,3 +30,6 @@ contextBridge.exposeInMainWorld('companion',{
   stop:()=>ipcRenderer.invoke('companion-window-stop'),
   onWindowEnd:(listen:()=>void)=>{ipcRenderer.on('companion-window-end',()=>listen());},
 });
+contextBridge.exposeInMainWorld('agent007Demo',{
+  deliver:(scenario:unknown)=>ipcRenderer.invoke('demo-messenger-deliver',scenario),
+});
