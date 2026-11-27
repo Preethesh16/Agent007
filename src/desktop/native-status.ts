@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 
 type Platform = 'linux' | 'win32';
 import type { DesktopNativeState, NativeState } from './native-status-labels';
@@ -24,7 +25,14 @@ export async function publishNativeStatus(
     await writeFile(pending, JSON.stringify({
       schema: 1, platform, state, reportedAt: now, validUntil: state === 'active' ? validUntil : now + maxAge,
     }), { mode: 0o644, flag: 'wx' });
-    await rename(pending, path);
+    for(let attempt=0;;attempt++) {
+      try {await rename(pending,path);break;}
+      catch(error) {
+        if(process.platform!=='win32'||attempt===4||!['EPERM','EACCES','EBUSY'].includes((error as NodeJS.ErrnoException).code??'')) throw error;
+        // Windows indexers/antivirus can briefly hold the destination without delete sharing.
+        await delay(25*2**attempt);
+      }
+    }
   } finally {
     await rm(pending, { force: true });
   }

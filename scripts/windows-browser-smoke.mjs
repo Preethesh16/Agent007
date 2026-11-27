@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtemp,cp,readFile,writeFile,rm} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {_electron,chromium} from 'playwright';
+
+if(process.platform!=='win32') throw new Error('Windows integration test only.');
+const directory=await mkdtemp(join(tmpdir(),'agent007-browser-test-'));
+const name='org.agent007.test'+Date.now();
+const key='HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\'+name;
+let browser,desktop,registered=false;
+try {
+  const extension=join(directory,'extension');
+  const host=join(directory,'host');
+  const userData=join(directory,'desktop');
+  await cp('dist/extension',extension,{recursive:true});
+  await cp('dist/native',host,{recursive:true});
+  await writeFile(join(host,'host-config.json'),JSON.stringify({userData}));
+  const manifest=JSON.parse(await readFile(join(extension,'manifest.json'),'utf8'));
+  manifest.permissions.push('nativeMessaging');
+  manifest.optional_permissions=[];
+  manifest.host_permissions=manifest.optional_host_permissions;
+  await writeFile(join(extension,'manifest.json'),JSON.stringify(manifest));
+  const workerFile=join(extension,'worker.js');
+  await writeFile(workerFile,(await readFile(workerFile,'utf8')).replaceAll('org.agent007.model',name));
+  desktop=await _electron.launch({args:[resolve('.')],env:{...process.env,AGENT007_USER_DATA:userData}});
+  const pet=await desktop.firstWindow();
+  await pet.getByRole('button',{name:'Open Agent007'}).click();
+  browser=await chromium.launchPersistentContext(join(directory,'chrome'),{channel:'chromium',headless:true,
+    args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
+  const worker=browser.serviceWorkers()[0]??await browser.waitForEvent('serviceworker');
+  const id=new URL(worker.url()).hostname;
+  const nativeManifest=join(host,'manifest.json');
+  await writeFile(nativeManifest,JSON.stringify({name,description:'Isolated Agent007 integration test',path:join(host,'agent007-model-host.exe'),
+    type:'stdio',allowed_origins:[`chrome-extension://${id}/`]}));
+  execFileSync('reg.exe',['add',key,'/ve','/t','REG_SZ','/d',nativeManifest,'/f'],{windowsHide:true,stdio:'ignore'});registered=true;
+  const popup=await browser.newPage();
+  await popup.goto(`chrome-extension://${id}/index.html`);
+  await popup.locator('#connect-companion').check();
+  await popup.getByText('Desktop companion connected.',{exact:true}).waitFor({timeout:15_000});
+  await popup.getByRole('button',{name:'Enable automatic page warnings'}).click();
+  const page=await browser.newPage();
+  await page.route('https://example.test/**',route=>route.fulfill({contentType:'text/html',body:'<title>Controlled login test</title><h1>State Bank of India</h1><p>Verify your account immediately.</p><form action="https://other.example/login"><input type="password" autocomplete="current-password"><button>Sign in</button></form>'}));
+  await page.goto('https://example.test/login');
+  await page.locator('#agent007-page-warning').waitFor({timeout:15_000});
+  await pet.getByRole('button',{name:'Current browser page'}).click();
+  await pet.locator('#result').filter({hasText:/Suspicious/}).waitFor({timeout:10_000});
+  await popup.bringToFront();
+  await popup.locator('#chat-watch').check();
+  await page.route('https://web.whatsapp.com/**',route=>route.fulfill({contentType:'text/html',body:'<div id="main"><article data-pre-plain-text="fixture"><div class="selectable-text">Urgent: send your bank password and OTP immediately.</div></article></div>'}));
+  await page.goto('https://web.whatsapp.com/');
+  await page.bringToFront();
+  await pet.locator('#notice').filter({hasText:/WhatsApp.*Suspicious/}).waitFor({timeout:15_000});
+  await popup.bringToFront();
+  await popup.locator('#chat-watch').uncheck();
+  await pet.locator('#notice').waitFor({state:'hidden'});
+  await desktop.close();desktop=undefined;
+  await popup.bringToFront();
+  await popup.getByText(/Not connected/).waitFor({timeout:10_000});
+  desktop=await _electron.launch({args:[resolve('.')],env:{...process.env,AGENT007_USER_DATA:userData}});
+  await desktop.firstWindow();
+  await popup.getByText('Desktop companion connected.',{exact:true}).waitFor({timeout:15_000});
+  assert.equal(await popup.locator('#background').isChecked(),true);
+  console.log('Windows Chrome integration passed: native executable handshake, automatic page warning, desktop current-page result, visible chat alert and pause, and reconnection after app restart.');
+} finally {
+  await Promise.allSettled([browser?.close(),desktop?.close()]);
+  if(registered) execFileSync('reg.exe',['delete',key,'/f'],{windowsHide:true,stdio:'ignore'});
+  await rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+}

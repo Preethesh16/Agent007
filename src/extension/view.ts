@@ -2,7 +2,7 @@ import { modelPreview } from '../core/model';
 import type { Assessment, Kind } from '../core/scan';
 import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, status, task } from '../ui/render';
 import { chatOrigins } from './chat-capture';
-type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean}};
+type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean;error?:string}};
 let scanGeneration=0;
 let statusGeneration=0;
 let displayingBackground=false;
@@ -65,14 +65,28 @@ async function showStatus(){
   byId<HTMLInputElement>('background').checked=s.enabled;
   byId<HTMLInputElement>('experimental-advisories').checked=s.experimentalAdvisories;
   byId('protection-status').textContent=s.enabled
-    ? `Browser protection enabled · ${s.active} verified URL rule(s) active.`
+    ? `Automatic page checks enabled · ${s.experimentalAdvisories?'suspicious-page warnings on':'suspicious-page warnings off'} · ${s.active} verified URL rule(s).${s.active?'':' Known-threat blocking needs a signed policy.'}`
     : `Manual scans ready · ${s.policy?'signed policy loaded':'no signed policy loaded'}.`;
   byId<HTMLInputElement>('connect-companion').checked=s.companion.enabled;
   byId<HTMLInputElement>('chat-watch').checked=s.companion.chat;
   byId('companion-status').textContent=s.companion.connected?'Desktop companion connected.'
-    :s.companion.enabled?'Waiting for the desktop companion and native host.':'';
+    :s.companion.enabled?`Not connected. ${s.companion.error??'Open Agent007 and finish browser setup.'}`:'';
+  byId('extension-id').textContent=chrome.runtime.id;
+  byId('chat-status').textContent=s.companion.chat
+    ?s.companion.connected?`Watching the active WhatsApp Web or Google Messages tab. ${s.experimentalAdvisories?'Suspicious-message warnings are on.':'Enable experimental alerts for suspicious-message warnings.'}`
+      :'Chat watch needs a connected desktop companion. Finish browser setup first.'
+    :'Chat watch is off.';
 }
-for(const id of ['page','webmail','background-opt','advisories-opt','companion-opt']) byId(id).hidden=false;
+for(const id of ['page','webmail','background-opt','advisories-opt','companion-opt','browser-quick-setup']) byId(id).hidden=false;
+byId('enable-browser').addEventListener('click',()=>{
+  const grant=chrome.permissions.request({origins:['http://*/*','https://*/*']});
+  void task(byId('enable-browser'),async()=>{
+    if(!await grant) throw new Error('Site access was declined. Manual scans are still available.');
+    await request({type:'experimental-advisories',enabled:true});
+    await request({type:'background',enabled:true});
+    await showStatus();
+  });
+});
 chrome.storage.onChanged.addListener((changes,area)=>{
   if(area!=='local'||!changes.enabled) return;
   if(changes.enabled.newValue!==true&&displayingBackground){

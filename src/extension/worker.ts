@@ -303,6 +303,10 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         await chrome.storage.local.set({experimentalAdvisories:enabled});
         companion.advisoriesChanged();
         if(!enabled) await serializePageResults(()=>clearBackgroundResults(true));
+        else if((await config()).enabled) {
+          const tabs=await chrome.tabs.query({active:true});
+          for(const tab of tabs) if(tab.id!==undefined) void checkWebsite(tab.id,tab.url).catch(()=>{});
+        }
         return;
       }
       case 'page': case 'email':
@@ -363,6 +367,9 @@ chrome.tabs.onUpdated.addListener((id,change,tab)=>{
 chrome.tabs.onRemoved.addListener(id=>{
   navigations.delete(id);
   void chrome.storage.session.remove('result:'+id);
+});
+chrome.tabs.onActivated.addListener(({tabId})=>{
+  void chrome.tabs.get(tabId).then(tab=>checkWebsite(tabId,tab.url)).catch(()=>{});
 });
 void chrome.alarms.get(alarmName).then(alarm=>{if(!alarm) return chrome.alarms.create(alarmName,{periodInMinutes:.5});});
 void refresh().catch(()=>{});

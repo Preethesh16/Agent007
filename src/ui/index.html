@@ -28,12 +28,20 @@
 <h2>Protection settings</h2>
 <p id="protection-status" class="hint"></p>
 <p id="os-protection-status" class="hint" aria-live="polite" hidden></p>
+<div id="browser-quick-setup" hidden><button id="enable-browser" type="button">Enable automatic page warnings</button><p class="hint">Checks pages locally as you browse. Suspicious findings are advisory and can be wrong.</p></div>
 <label id="background-opt" class="check" hidden><input type="checkbox" id="background"> Enable browser background protection</label>
 <label id="advisories-opt" class="check" hidden><input type="checkbox" id="experimental-advisories"> Try experimental website and chat alerts</label>
 <div id="companion-opt" hidden>
   <label class="check"><input type="checkbox" id="connect-companion"> Connect desktop companion</label>
   <label class="check"><input type="checkbox" id="chat-watch"> Watch visible WhatsApp and Messages chats</label>
   <p id="companion-status" class="hint" aria-live="polite"></p>
+  <p id="chat-status" class="hint" aria-live="polite"></p>
+  <details><summary>Windows desktop connection setup</summary><p>Open Agent007 → Full scanner → Browser connection. Paste this extension ID and click Connect browser.</p><code id="extension-id"></code></details>
+</div>
+<div id="desktop-browser-setup" hidden>
+  <h3>Browser connection</h3><p class="hint">Load the Agent007 extension in Chrome, then copy its ID from chrome://extensions. This connects the browser to this desktop app.</p>
+  <label for="browser-extension-id">Agent007 extension ID</label><input id="browser-extension-id" maxlength="32" autocomplete="off" spellcheck="false">
+  <button id="install-browser-host" type="button">Connect browser</button><p id="browser-setup-status" role="status"></p>
 </div>
 <div class="actions"><button id="policy" type="button" class="secondary">Load signed policy</button><input id="policy-file" hidden type="file" accept="application/json,.json"></div>
 <details id="feedback-summary"><summary>Local feedback counts</summary><pre id="feedback-counts"></pre></details>

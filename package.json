@@ -7,11 +7,13 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
+    "setup:chrome": "node scripts/setup-windows-browser.mjs",
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test && npm run build",
     "smoke": "node scripts/smoke.mjs",
     "demo:policy": "node scripts/demo-policy.mjs",
+    "demo": "node scripts/demo.mjs",
     "train:sms": "tsx scripts/train-sms.ts",
     "evaluate": "tsx scripts/evaluate.ts",
     "package:desktop": "node scripts/package-desktop.mjs",

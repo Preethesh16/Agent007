@@ -2,6 +2,20 @@
 
 Local-first fraud detection for suspicious emails, SMS messages, links, and lookalike websites. Agent007 is the implementation of the Build 4 Karnataka PS 4 pilot.
 
+## Windows quick start
+
+Use Node.js 22.12 or newer, run `npm ci`, then `npm start`. For local window/screen recognition, install Tesseract with English data: `winget install --id UB-Mannheim.TesseractOCR --exact`.
+
+1. In Chrome, open `chrome://extensions`, enable Developer mode and load `dist/extension` unpacked. Pin Agent007.
+2. Open the extension and choose **Enable automatic page warnings**, then grant site access. This enables local advisory checks; verified blocking additionally needs a trusted, unexpired signed policy. Chrome internal pages and the Chrome Web Store cannot be inspected.
+3. To connect the mascot, copy the Agent007 extension ID and run `npm run setup:chrome -- EXTENSION_ID` once. This development setup requires Visual Studio C++ Build Tools and installs the native host for the current Windows user. It does not require administrator registry access. A Windows packaged build includes the helper; use **Full scanner → Browser connection → Connect browser** instead.
+4. In the extension, enable **Connect desktop companion**. Wait for **Desktop companion connected**. For supported visible chats, enable **Watch visible WhatsApp and Messages chats** and keep the relevant chat tab active. Suspicious chat findings require experimental alerts. Turning chat watch off clears its notice.
+5. In the mascot, choose **Watch an app window** or **Watch a screen**, select the source and click **Start**. A live check counter, recognized-character count, and expandable capture preview confirm activity. Blank or unreadable captures show a message. **Stop window checks** releases capture and clears its result. Screen sharing checks all visible text on the selected screen locally; it does not record frames or send them to a cloud service.
+
+The browser reconnects when the desktop app restarts. Optional Ollama explanations still require a separately running model. Missing threat feeds or models are not represented as active protection.
+
+Windows verification after building: `npm run check`, `node scripts/windows-browser-smoke.mjs` (after building the helper), and `$env:AGENT007_TEST_WINDOW_OCR='1'; node scripts/smoke.mjs --desktop-only`. Set `AGENT007_TEST_SCREEN_CAPTURE=1` as well to exercise whole-screen capture. Integration fixtures use temporary profiles and a separate test native-host name; they do not enable permissions in your personal browser profile.
+
 ## Run the Linux pilot
 
 Linux is the current pilot target. Platform adapters and their existing tests remain available for a later rollout.
@@ -29,7 +43,9 @@ The next chat check clears the companion notice if the source message is no long
 
 Plain URLs split across adjacent inline elements are checked as one destination. A partial URL cut off by the chat capture limit cannot become a verified match.
 
-### Visible desktop messages on Linux
+### Visible desktop messages on Linux and Windows
+
+On Windows, install Tesseract with English language data (`winget install --id UB-Mannheim.TesseractOCR --exact`). Agent007 detects standard Tesseract-OCR installations and absolute directories on PATH. For a custom installation, set `AGENT007_TESSERACT_PATH` to the full path of `tesseract.exe` before starting Agent007. OCR runs locally without opening a console window. Choose a single app window and keep its text visible; minimized or protected windows may not provide readable frames.
 
 With Tesseract and its English language data installed, use **Watch an app window**, select a window, then choose **Start**. Install the Kannada or Hindi Tesseract language data to make **Kannada + English** or **Hindi + English** available in **Text language**. Both options retain English recognition for mixed-script messages and links. Agent007 extracts visible text locally, keeps frames in memory, and rechecks the active signed rules on subsequent frames. The green indicator shows when capture is enabled. **Stop window checks** ends capture and clears its alert. Small text and URLs can be misread. The browser integration reads rendered text directly when a supported web chat is available. [Tesseract language data](https://tesseract-ocr.github.io/tessdoc/Data-Files.html)
 

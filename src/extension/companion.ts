@@ -9,6 +9,8 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   website:(tabId:number)=>Promise<{request:ScanRequest;documentId:string}>, readPolicy:()=>Promise<Policy|undefined>) {
   let port:chrome.runtime.Port|undefined;
   let connected=false;
+  let connectionError='';
+  let retry:ReturnType<typeof setTimeout>|undefined;
   let timer:ReturnType<typeof setInterval>|undefined;
   let busy=false;
   let chatTab:{id:number;windowId:number}|undefined;
@@ -98,19 +100,29 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   }
   const connect=()=>{
     if(port) return;
+    clearTimeout(retry);
+    connectionError='';
     const next=chrome.runtime.connectNative('org.agent007.model');
     let formDowngradeSupported=false;
     port=next;
     next.onDisconnect.addListener(()=>{
       // Reading lastError acknowledges the native host may be unregistered.
-      void chrome.runtime.lastError;
-      if(port===next) disconnect();
+      const error=chrome.runtime.lastError?.message;
+      if(port===next) {
+        connectionError=error??'The desktop connection closed. Open Agent007 to reconnect.';
+        disconnect();
+        retry=setTimeout(()=>void restore().catch(()=>{}),3000);
+      }
     });
     next.onMessage.addListener(message=>{
       if(port!==next) return;
-      if(message?.type==='companion-disconnected'||message?.ok===false){disconnect();return;}
+      if(message?.type==='companion-disconnected'||message?.ok===false){
+        connectionError=message.error??'Open Agent007 to reconnect the desktop companion.';
+        disconnect();retry=setTimeout(()=>void restore().catch(()=>{}),3000);return;
+      }
       if(message?.type==='companion-ready'){
         connected=true;
+        connectionError='';
         formDowngradeSupported=message.formDowngrade===true;
         clearInterval(timer);
         timer=setInterval(()=>void watch(next),3500);
@@ -167,12 +179,12 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
     },
     status:async()=>{
       const state=await chrome.storage.local.get(['desktopCompanion','chatWatch']);
-      return {enabled:state.desktopCompanion===true,connected,chat:state.chatWatch===true};
+      return {enabled:state.desktopCompanion===true,connected,chat:state.chatWatch===true,error:connectionError};
     },
     toggle:async(enabled:boolean)=>{
       if(enabled&&!await chrome.permissions.contains({permissions:['nativeMessaging']})) throw new Error('Desktop connection permission is required.');
       await chrome.storage.local.set({desktopCompanion:enabled});
-      if(enabled) connect();else disconnect();
+      if(enabled) connect();else {clearTimeout(retry);connectionError='';disconnect();}
     },
     chat:async(enabled:boolean)=>{
       if(enabled&&!await chrome.permissions.contains({origins:chatOrigins})) throw new Error('Chat site permission is required.');

@@ -1,7 +1,6 @@
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import {createHash} from 'node:crypto';
-import { basename, join } from 'node:path';
+import { basename, join, isAbsolute } from 'node:path';
 import { MAX_MIME, parseEmail } from '../core/email';
 import { addFeedback, readFeedback, readFeedbackCounts } from '../core/feedback';
 import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../core/model';
@@ -14,6 +13,12 @@ import { connectNativeHost } from './native-messaging';
 import { serveCompanion } from './companion-bridge';
 import {companionNotice} from '../core/companion';
 import {readWindowText,windowLanguages,type WindowLanguage} from './window-ocr';
+import {installBrowserHost} from './browser-setup';
+
+// Transparent companion rendering and desktop capture can produce blank frames on
+// Windows GPU drivers. Use the same software path for normal launches and tests.
+if(process.platform==='win32') app.disableHardwareAcceleration();
+if(process.env.AGENT007_USER_DATA&&isAbsolute(process.env.AGENT007_USER_DATA)) app.setPath('userData',process.env.AGENT007_USER_DATA);
 
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
@@ -24,7 +29,6 @@ let captureOptions:{sources:Electron.DesktopCapturerSource[];languages:WindowLan
 let captureTarget:{source:Electron.DesktopCapturerSource;language:WindowLanguage}|undefined;
 let captureSession:{cancel:AbortController;language:WindowLanguage}|undefined;
 let ocrBusy=false;
-let lastWindowDigest='';
 let policy: Policy | undefined;
 let policyVersion = 0;
 let policyQueue=Promise.resolve();
@@ -137,7 +141,7 @@ function positionCompanion() {
 }
 function showCompanion() {
   const show=(target:BrowserWindow)=>{
-    if(process.platform==='linux'&&process.env.XDG_SESSION_TYPE==='wayland'
+    if(process.platform==='win32'||process.platform==='linux'&&process.env.XDG_SESSION_TYPE==='wayland'
       &&app.commandLine.getSwitchValue('ozone-platform')!=='x11') target.show();
     else target.showInactive();
   };
@@ -145,7 +149,7 @@ function showCompanion() {
   expanded=false;
   const area=screen.getPrimaryDisplay().workArea;
   companion=new BrowserWindow({x:area.x+area.width-92,y:area.y+area.height-90,width:76,height:76,
-    title:'Agent007 Companion',show:false,frame:false,transparent:true,resizable:false,skipTaskbar:true,
+    title:'Agent007 Companion',show:false,frame:false,transparent:true,resizable:false,skipTaskbar:process.platform!=='win32',
     alwaysOnTop:true,hasShadow:false,webPreferences:{preload:join(__dirname,'preload.cjs'),partition:'agent007-companion',contextIsolation:true,sandbox:true,nodeIntegration:false}});
   companion.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   companion.webContents.on('will-navigate',event=>event.preventDefault());
@@ -178,16 +182,23 @@ ipcMain.handle('companion-email',async(event,bytes:unknown)=>{
   return allowedScan(await parseEmail(new Uint8Array(bytes)));
 });
 ipcMain.handle('companion-current',event=>{companionSender(event);return bridge?.current();});
+ipcMain.handle('browser-setup',async(event,id:unknown)=>{
+  sender(event);
+  if(typeof id!=='string') throw new Error('Enter the Agent007 extension ID.');
+  const bundle=app.isPackaged?join(process.resourcesPath,'browser-host'):join(__dirname,'..','native');
+  return installBrowserHost(id.trim(),bundle,app.getPath('userData'),join(app.getPath('appData'),'agent007-browser-host'));
+});
 function stopWindowCapture(){
-  captureSession?.cancel.abort();captureSession=undefined;captureOptions=undefined;captureTarget=undefined;lastWindowDigest='';
+  captureSession?.cancel.abort();captureSession=undefined;captureOptions=undefined;captureTarget=undefined;
 }
-ipcMain.handle('companion-windows',async event=>{
+ipcMain.handle('companion-windows',async(event,mode:unknown)=>{
   companionSender(event);
-  if(process.platform!=='linux') throw new Error('Local window checks are available on Linux.');
+  if(process.platform!=='linux'&&process.platform!=='win32') throw new Error('Local window checks are available on Linux and Windows.');
   stopWindowCapture();
   const languages=await windowLanguages();
-  const sources=(await desktopCapturer.getSources({types:['window'],thumbnailSize:{width:0,height:0}}))
-    .filter(source=>source.id.startsWith('window:')&&source.name&&!source.name.startsWith('Agent007')).slice(0,40);
+  const type=mode==='screen'?'screen':'window';
+  const sources=(await desktopCapturer.getSources({types:[type],thumbnailSize:{width:0,height:0}}))
+    .filter(source=>source.id.startsWith(type+':')&&source.name&&!source.name.startsWith('Agent007')).slice(0,40);
   captureOptions={sources,languages:languages.map(language=>language.id),until:Date.now()+60_000};
   return {languages,windows:sources.map(({id,name})=>({id,name:name.slice(0,100)}))};
 });
@@ -204,17 +215,12 @@ ipcMain.handle('companion-window-frame',async(event,pixels:unknown)=>{
   if(!active||ocrBusy||!(pixels instanceof ArrayBuffer)||!pixels.byteLength||pixels.byteLength>1024*1024) return;
   ocrBusy=true;
   try {
-    const signal=AbortSignal.any([active.cancel.signal,AbortSignal.timeout(5000)]);
+    const signal=AbortSignal.any([active.cancel.signal,AbortSignal.timeout(8000)]);
     const text=(await readWindowText(pixels,active.language,signal)).trim();
     if(active!==captureSession) return;
     const result=text?await assess({kind:'sms',text},url=>exactLookup(policy,url)):undefined;
     if(active!==captureSession) return;
-    const report=result&&(['verified_threat','suspicious'].includes(result.verdict)||/https?:\/\//i.test(text))
-      ?companionNotice(result,'window'):null;
-    const digest=createHash('sha256').update(text).update(JSON.stringify(report)).digest('hex');
-    if(digest===lastWindowDigest) return;
-    lastWindowDigest=digest;
-    return report;
+    return {report:result?companionNotice(result,'window'):null,characters:text.length,checkedAt:Date.now()};
   } finally {ocrBusy=false;}
 });
 ipcMain.handle('companion-window-stop',event=>{companionSender(event);stopWindowCapture();});
@@ -348,6 +354,7 @@ if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-ex
       screen.on('display-metrics-changed',positionCompanion);
       screen.on('display-removed',positionCompanion);
       showCompanion();
+      if(process.argv.includes('--open')) show();
       globalShortcut.register('CommandOrControl+Shift+7', show);
       try {
         tray = new Tray(nativeImage.createFromPath(join(__dirname,'icon.png')));

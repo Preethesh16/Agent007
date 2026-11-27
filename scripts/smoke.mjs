@@ -11,6 +11,7 @@ import electronPath from 'electron';
 
 const temporary = await mkdtemp(join(tmpdir(),'agent007-smoke-'));
 const desktopConfig=join(temporary,'desktop-config');
+process.env.AGENT007_USER_DATA=desktopConfig;
 let heldReview;
 let heldReputation;
 const server = createServer(async (req,res)=>{
@@ -771,7 +772,7 @@ try {
       await popup.getByText(fixture.href.includes('gmail') || origin.includes('google')?'Controlling domain: mismatch-gmail.example':'Controlling domain: mismatch-outlook.example').waitFor();
     }
     await popup.locator('#background').check();
-    await popup.getByText(/Browser protection enabled/).waitFor();
+    await popup.getByText(/Automatic page checks enabled/).waitFor();
     await worker.evaluate(()=>{
       const execute=chrome.scripting.executeScript.bind(chrome.scripting);
       globalThis.agent007BackgroundCaptures=[];
@@ -960,7 +961,7 @@ try {
     console.log('Browser smoke passed: Ask selection, signed blocking after restart, pause and expiry rechecks, advisory deduplication and scoped webmail fixtures.');
   }
   if(!process.argv.includes('--browser-only')) {
-    const args=[...(executablePath?[]:[resolve('.')]),'--disable-gpu'];
+    const args=[...(executablePath?[]:[resolve('.')]),...(process.platform==='win32'?[]:['--disable-gpu'])];
     if(process.platform!=='linux') args.push('--user-data-dir='+join(temporary,'electron'));
     if(process.platform==='linux') args.push('--ozone-platform=x11');
     const nativeStatus=join(temporary,'os-status.json');
@@ -972,8 +973,11 @@ try {
       AGENT007_WEB_RISK_PORT:String(server.address().port)}});
     pet=await electron.firstWindow();
     await pet.getByRole('button',{name:'Open Agent007'}).waitFor();
-    assert.equal(await electron.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isAlwaysOnTop()),true);
     await pet.getByRole('button',{name:'Open Agent007'}).click();
+    await pet.locator('#panel').waitFor({state:'visible'});
+    // Windows shell z-order can override topmost; test the visible, usable companion there.
+    assert.equal(await electron.evaluate(({BrowserWindow})=>process.platform==='win32'
+      ?BrowserWindow.getAllWindows()[0].isVisible():BrowserWindow.getAllWindows()[0].isAlwaysOnTop()),true);
     await pet.getByRole('textbox',{name:'Link, email or message'}).fill('Urgent: please share your bank OTP now.');
     await pet.getByRole('button',{name:'Check',exact:true}).click();
     await pet.locator('#result').filter({hasText:/Suspicious/}).waitFor();
@@ -1192,7 +1196,7 @@ try {
     await relaunched.getByRole('heading',{name:'Verified threat'}).waitFor();
     await relaunched.close();
 
-    if(process.platform==='linux'&&process.env.AGENT007_TEST_WINDOW_OCR==='1'){
+    if(['linux','win32'].includes(process.platform)&&process.env.AGENT007_TEST_WINDOW_OCR==='1'){
       const watchUrl='https://demobank-verify.example/login';
       const fixtureWindow=electron.waitForEvent('window');
       await electron.evaluate(async({BrowserWindow},watchUrl)=>{
@@ -1216,6 +1220,7 @@ try {
         assert.equal((await notice.textContent()).trim(),'');
       };
       await startWatch();
+      await pet.locator('#window-status').filter({hasText:/Live · \d+ checks/}).waitFor({timeout:18_000});
       await notice.filter({hasText:/App window.*Suspicious/}).waitFor({timeout:18_000});
       assert.doesNotMatch(await notice.textContent(),/demobank-verify\.example/);
       const scannerWindow=electron.waitForEvent('window');
@@ -1232,6 +1237,29 @@ try {
       await notice.filter({hasText:/App window.*Suspicious/}).waitFor({timeout:18_000});
       await scanner.close();
       await stopWatch();
+      await fixturePage.locator('body').evaluate(body=>{body.textContent='Hello. Our meeting is tomorrow at ten.';});
+      await startWatch();
+      await notice.filter({hasText:/App window.*No clear indicators/}).waitFor({timeout:18_000});
+      await stopWatch();
+      await fixturePage.locator('body').evaluate(body=>{body.textContent='';});
+      await startWatch();
+      // Native windows can include readable title bars even when their contents are blank.
+      // Verify the empty-frame OCR result with an actual blank image while capture is active.
+      await pet.waitForFunction(async()=>{
+        const canvas=document.createElement('canvas');canvas.width=320;canvas.height=200;
+        const context=canvas.getContext('2d');context.fillStyle='white';context.fillRect(0,0,320,200);
+        const image=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+        const result=await window.companion.frame(await image.arrayBuffer());
+        return result?.characters===0&&result.report===null;
+      },undefined,{timeout:18_000,polling:1000});
+      await stopWatch();
+      if(process.env.AGENT007_TEST_SCREEN_CAPTURE==='1') {
+        await pet.getByRole('button',{name:'Watch a screen',exact:true}).click();
+        await pet.getByText('Choose a screen. All visible text on that screen will be checked locally.').waitFor();
+        await pet.getByRole('button',{name:'Start',exact:true}).click();
+        await pet.locator('#window-status').filter({hasText:/Live · \d+ checks/}).waitFor({timeout:18_000});
+        await stopWatch();
+      }
       if(process.env.AGENT007_TEST_WINDOW_OCR_LANGUAGES==='1'){
         await fixturePage.locator('body').evaluate(body=>{
           body.style.font='46px "Noto Sans Kannada", sans-serif';

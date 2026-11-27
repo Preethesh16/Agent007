@@ -39,7 +39,7 @@ export function connectNativeHost(onClose: () => void, userData?:string) {
           if(!assessment) throw new Error('Invalid coded observations.');
           send({ok:true, model:await explainLocally(assessment,fetch,Number(process.env.AGENT007_OLLAMA_PORT??11434))});
         } catch {
-          send({ok:false,error:'Desktop model explanation unavailable.'});
+          send({ok:false,error:'Desktop connection unavailable. Open Agent007 and check the browser helper setup.'});
         } finally { pending--; }
       });
     }

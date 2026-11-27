@@ -15,8 +15,15 @@ const api = (window as unknown as {agent007:{
   invalidateOpen:()=>Promise<void>;
   open:(ticket:string)=>Promise<void>;
   feedback:(report:Feedback)=>Promise<void>; feedbackCounts:()=>Promise<unknown>;
+  browserSetup:(id:string)=>Promise<string>;platform:string;
 }}).agent007;
 showFeedbackCounts(api.feedbackCounts);
+if(api.platform==='win32') {
+  byId('desktop-browser-setup').hidden=false;
+  byId('install-browser-host').addEventListener('click',()=>void task(byId('install-browser-host'),async()=>{
+    byId('browser-setup-status').textContent=await api.browserSetup(byId<HTMLInputElement>('browser-extension-id').value);
+  }));
+}
 for (const id of ['paste','original','check-open','model-opt']) byId(id).hidden=false;
 const useModel = () => byId<HTMLInputElement>('model').checked;
 const cloudPanel=byId('cloud-explanation');

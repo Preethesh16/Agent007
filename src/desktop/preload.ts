@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('agent007', {
   open: (ticket: string) => ipcRenderer.invoke('open',ticket),
   feedback: (report: unknown) => ipcRenderer.invoke('feedback',report),
   feedbackCounts: () => ipcRenderer.invoke('feedback-counts'),
+  browserSetup:(id:string)=>ipcRenderer.invoke('browser-setup',id),
+  platform:process.platform,
 });
 contextBridge.exposeInMainWorld('companion',{
   toggle:(open:boolean)=>ipcRenderer.invoke('companion-toggle',open),
@@ -22,7 +24,7 @@ contextBridge.exposeInMainWorld('companion',{
   email:(bytes:ArrayBuffer)=>ipcRenderer.invoke('companion-email',bytes),
   current:()=>ipcRenderer.invoke('companion-current'),
   onNotice:(listen:(report:unknown)=>void)=>{ipcRenderer.on('companion-notice',(_event,report)=>listen(report));},
-  windows:()=>ipcRenderer.invoke('companion-windows'),
+  windows:(mode:'window'|'screen')=>ipcRenderer.invoke('companion-windows',mode),
   select:(id:string,language:string)=>ipcRenderer.invoke('companion-window-select',id,language),
   frame:(bytes:ArrayBuffer)=>ipcRenderer.invoke('companion-window-frame',bytes),
   stop:()=>ipcRenderer.invoke('companion-window-stop'),
