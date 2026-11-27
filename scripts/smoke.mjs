@@ -112,6 +112,8 @@ try {
       const manifest=JSON.parse(await readFile(manifestPath,'utf8'));
       // Pre-grant host permissions in the isolated profile to exercise the worker's background path.
       manifest.host_permissions=manifest.optional_host_permissions;
+      manifest.permissions.push('notifications');
+      manifest.optional_permissions=manifest.optional_permissions.filter(value=>value!=='notifications');
       if(browserNativeTest){
         manifest.permissions.push('nativeMessaging');
         manifest.optional_permissions=manifest.optional_permissions.filter(value=>value!=='nativeMessaging');
@@ -130,6 +132,23 @@ try {
       chrome.contextMenus.onClicked.addListener=callback=>{
         globalThis.agent007MenuClick=callback;
         register(callback);
+      };
+      const registerOmnibox=chrome.omnibox.onInputEntered.addListener.bind(chrome.omnibox.onInputEntered);
+      chrome.omnibox.onInputEntered.addListener=callback=>{
+        globalThis.agent007Omnibox=callback;
+        registerOmnibox(callback);
+      };
+      const registerAlarm=chrome.alarms.onAlarm.addListener.bind(chrome.alarms.onAlarm);
+      globalThis.agent007Alarms=[];
+      chrome.alarms.onAlarm.addListener=callback=>{
+        globalThis.agent007Alarms.push(callback);
+        registerAlarm(callback);
+      };
+      const createNotification=chrome.notifications.create.bind(chrome.notifications);
+      globalThis.agent007Notifications=[];
+      chrome.notifications.create=(id,options)=>{
+        globalThis.agent007Notifications.push({id,options});
+        return createNotification(id,options);
       };
       const registerMessage=chrome.runtime.onMessage.addListener.bind(chrome.runtime.onMessage);
       chrome.runtime.onMessage.addListener=callback=>registerMessage((message,sender,send)=>{
@@ -160,6 +179,44 @@ try {
     const id=new URL(worker.url()).hostname;
     const popup=await browser.newPage();
     await popup.goto('chrome-extension://'+id+'/index.html');
+    for(const source of ['outlook','sms']){
+      const outlook=source==='outlook';
+      const inboxUrl=outlook?'https://outlook.live.com/mail/0/inbox/':'https://messages.google.com/web/conversations';
+      const row=(id,text)=>outlook
+        ?`<div data-item-id="${id}" data-unread="true"><p data-testid="message-preview">${text}</p></div>`
+        :`<mws-conversation-list-item data-unread="true"><a href="/web/conversations/${id}"></a><mws-conversation-snippet>${text}</mws-conversation-snippet></mws-conversation-list-item>`;
+      const inbox=await browser.newPage();
+      await browser.route(inboxUrl,route=>route.fulfill({contentType:'text/html',body:outlook
+        ?`<div id="list" data-testid="message-list">${row('old','Your appointment is tomorrow.')}</div>`
+        :`<mws-conversations-list id="list">${row('old','Your appointment is tomorrow.')}</mws-conversations-list>`}));
+      await inbox.goto(inboxUrl);
+      await popup.locator('#inbound-'+source).check();
+      await popup.waitForFunction(id=>!document.querySelector('#inbound-'+id).hasAttribute('aria-busy'),source);
+      const notices=()=>worker.evaluate(source=>globalThis.agent007Notifications.filter(entry=>entry.id.startsWith('agent007:'+source+':')),source);
+      assert.equal(await worker.evaluate(async source=>{
+        const {inboundSeen}=await chrome.storage.session.get('inboundSeen');
+        return Object.entries(inboundSeen??{}).find(([key])=>key.startsWith(source+':'))?.[1].length;
+      },source),1,`Initial ${source} snapshot should establish a baseline`);
+      assert.equal((await notices()).length,0);
+      await inbox.locator('#list').evaluate((list,html)=>list.insertAdjacentHTML('afterbegin',html),
+        row('new','Urgent: please share your bank OTP now. Please verify your account immediately. private-preview-marker'));
+      const tick=()=>worker.evaluate(()=>globalThis.agent007Alarms.forEach(callback=>callback({name:'agent007-inbound'})));
+      await tick();
+      await popup.waitForFunction(async source=>{
+        const {inboundSeen}=await chrome.storage.session.get('inboundSeen');
+        return Object.entries(inboundSeen??{}).some(([key,values])=>key.startsWith(source+':')&&values.length===2);
+      },source,{timeout:6000});
+      const [notice]=await notices();
+      assert.ok(notice,`Missing notification for ${source} after ingesting a new preview`);
+      assert.match(notice.options.message,/possible scam/);
+      assert.doesNotMatch(JSON.stringify(notice),/bank OTP|private-preview-marker/);
+      await tick();
+      await popup.locator('#inbound-'+source).uncheck();
+      await popup.waitForFunction(id=>!document.querySelector('#inbound-'+id).hasAttribute('aria-busy'),source);
+      assert.equal((await notices()).length,1);
+      await inbox.close();
+      await browser.unroute(inboxUrl);
+    }
     const holdCapture=async(mode)=>{
       await worker.evaluate(mode=>{
         let armed=true;
@@ -556,6 +613,35 @@ try {
     assert.equal((await askMenu({url:askUrl,text:url,linkUrl:origin+'/different'})).verdict,'no_clear_indicators');
     assert.equal((await askMenu({url:askUrl,text:origin+'/different',linkUrl:url})).verdict,'verified_threat');
     await askPage.close();
+    let suspiciousRequests=0;
+    const reviewUrl='https://dmeobank-verify.example/account';
+    await browser.route(reviewUrl,route=>{
+      suspiciousRequests++;
+      return route.fulfill({body:'Controlled destination'});
+    });
+    const enter=async(target)=>{
+      const opened=browser.waitForEvent('page');
+      await worker.evaluate(url=>globalThis.agent007Omnibox(url,'newForegroundTab'),target);
+      return opened;
+    };
+    const advisory=await enter(reviewUrl);
+    await advisory.getByRole('heading',{name:'Suspicious destination'}).waitFor();
+    assert.equal(suspiciousRequests,0);
+    await advisory.getByRole('button',{name:'Continue to destination'}).click();
+    try {await advisory.waitForURL(reviewUrl,{timeout:7000});}
+    catch (error) {
+      throw new Error('Review did not continue: '+advisory.url()+' · '+suspiciousRequests+' requests · '
+        +await advisory.locator('body').innerText(),{cause:error});
+    }
+    assert.equal(suspiciousRequests,1);
+    await advisory.close();
+    const signed=await enter(url);
+    await signed.getByRole('heading',{name:'Agent007 blocked navigation'}).waitFor();
+    assert.equal(await signed.getByRole('button',{name:'Continue to destination'}).isVisible(),false);
+    await signed.close();
+    const benign=await enter(origin+'/ordinary-omnibox');
+    await benign.waitForURL(origin+'/ordinary-omnibox');
+    await benign.close();
     const nextEnvelope=loadBrowserPolicy(5);
     const competing=await popup.evaluate(async value=>Promise.all([
       chrome.runtime.sendMessage({type:'policy',value}),chrome.runtime.sendMessage({type:'policy',value}),

@@ -29,6 +29,12 @@ npm start
 
 Agent007 opens as a small raccoon in the lower-right corner on X11. Click it to check a pasted or dropped link, message, email text, or original `.eml` file. **Full scanner** opens the detailed controls, including optional model explanations, signed policy and **Check and open**. That action requires confirmation and suppresses opening for an exact verified match. On a Linux Wayland desktop with XWayland available, launch with `--ozone-platform=x11` for the floating-window path. The compositor controls stacking and workspace visibility. [Electron window behavior](https://www.electronjs.org/docs/latest/api/browser-window)
 
+### Automatic inbox previews and address checks
+
+On the automatic monitoring branch, open the extension and enable **Watch Outlook inbox previews** or **Watch Google Messages inbox previews**. Grant access to that service and browser notifications. Keep the signed-in Outlook inbox or paired Google Messages tab open, including in the background. Agent007 samples recognized unread preview rows about every 30 seconds. The first scan establishes a baseline. New or changed previews produce a notification without opening the message. Notifications contain a generic verdict and no message text or sender name. The adapter checks available preview wording and does not confirm destinations from previews. Layout compatibility has been tested with controlled fixtures. Live provider validation requires authenticated accounts and a paired phone.
+
+In the Chrome address bar, type `agent007`, press **Tab**, then enter an HTTP or HTTPS address. With sufficient evidence and no clear indicators, it opens directly. Suspicious or inconclusive addresses show a review page before navigation. Active signed matches have no continue button. Ordinary Chrome navigation still uses the extension's signed blocking rules and page warnings.
+
 ### Current page and chat alerts
 
 On Linux with the packaged app and the [native host registered](#browser-to-desktop-model), turn on **Connect desktop companion** in the Chrome or Edge extension. **Current browser page** in the raccoon's panel checks the active browser tab when the extension has access to that site. Mail and chat tabs use only their URL for this manual page check. Use the browser's manual mail controls for a specific email.

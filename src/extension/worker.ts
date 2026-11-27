@@ -7,6 +7,8 @@ import { showPageWarning } from './warning';
 import { watchPageForms } from './page-watch';
 import { matchesPage } from './page-identity';
 import { desktopCompanion } from './companion';
+import { inboundWatch } from './inbound-watch';
+import { navigationGuard } from './navigation-guard';
 import { chatHost } from './chat-capture';
 declare const AGENT007_POLICY_KEY: string;
 const hostScopes=['http://*/*','https://*/*'];
@@ -248,8 +250,12 @@ chrome.contextMenus.onClicked.addListener((info,tab)=>{
     await chrome.action.openPopup();
   })().catch(()=>{});
 });
+const inbound=inboundWatch();
+const review=navigationGuard(url=>scan({kind:'url',url}));
 chrome.runtime.onMessage.addListener((message,sender,send)=>{
   if(sender.id!==chrome.runtime.id) return false;
+  const navigation=review(message?.type,sender);
+  if(navigation){void navigation.then(send,()=>send(undefined));return true;}
   if(message?.type==='interception'&&sender.frameId===0&&sender.url?.startsWith(blockPage+'#')){
     // Resolve only the token attached to this extension document. A webpage cannot supply a URL.
     void checkInterception(sender.url.slice(blockPage.length+1))
@@ -294,9 +300,10 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         await rulesQueue;
         const {enabled,experimentalAdvisories,policy}=await config();
         return {enabled,experimentalAdvisories,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length,
-          companion:await companion.status()};
+          companion:await companion.status(),inbound:await inbound.status()};
       }
       case 'companion': return companion.toggle(message.enabled===true);
+      case 'inbound-watch': return inbound.toggle(message.source,message.enabled===true);
       case 'chat-watch': return companion.chat(message.enabled===true);
       case 'experimental-advisories': {
         const enabled=message.enabled===true;

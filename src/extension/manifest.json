@@ -3,6 +3,7 @@
   "name": "Agent007",
   "version": "0.1.0",
   "description": "Check selected messages, URLs, and pages for evidence of fraud.",
+  "omnibox": {"keyword": "agent007"},
   "minimum_chrome_version": "120",
   "permissions": [
     "activeTab",
@@ -39,6 +40,7 @@
     }
   ],
   "optional_permissions": [
-    "nativeMessaging"
+    "nativeMessaging",
+    "notifications"
   ]
 }

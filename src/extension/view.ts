@@ -1,8 +1,9 @@
 import { modelPreview } from '../core/model';
 import type { Assessment, Kind } from '../core/scan';
 import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, status, task } from '../ui/render';
+import { inboundOrigins } from './inbound-watch';
 import { chatOrigins } from './chat-capture';
-type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean;error?:string}};
+type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;inbound?:Partial<Record<'outlook'|'sms',boolean>>;companion:{enabled:boolean;connected:boolean;chat:boolean;error?:string}};
 let scanGeneration=0;
 let statusGeneration=0;
 let displayingBackground=false;
@@ -63,6 +64,7 @@ async function showStatus(){
   const s=await request<State>({type:'status'});
   if(generation!==statusGeneration) return;
   byId<HTMLInputElement>('background').checked=s.enabled;
+  for(const source of ['outlook','sms'] as const) byId<HTMLInputElement>('inbound-'+source).checked=s.inbound?.[source]===true;
   byId<HTMLInputElement>('experimental-advisories').checked=s.experimentalAdvisories;
   byId('protection-status').textContent=s.enabled
     ? `Automatic page checks enabled · ${s.experimentalAdvisories?'suspicious-page warnings on':'suspicious-page warnings off'} · ${s.active} verified URL rule(s).${s.active?'':' Known-threat blocking needs a signed policy.'}`
@@ -77,7 +79,7 @@ async function showStatus(){
       :'Chat watch needs a connected desktop companion. Finish browser setup first.'
     :'Chat watch is off.';
 }
-for(const id of ['page','webmail','background-opt','advisories-opt','companion-opt','browser-quick-setup']) byId(id).hidden=false;
+for(const id of ['page','webmail','background-opt','advisories-opt','companion-opt','browser-quick-setup','inbound-opt']) byId(id).hidden=false;
 byId('enable-browser').addEventListener('click',()=>{
   const grant=chrome.permissions.request({origins:['http://*/*','https://*/*']});
   void task(byId('enable-browser'),async()=>{
@@ -112,6 +114,19 @@ for(const [id,type,permissions] of [
       if(!await grant){input.checked=false;throw new Error('Permission declined.');}
       await request({type,enabled});
       await showStatus();
+    });
+  });
+}
+for(const source of ['outlook','sms'] as const){
+  const input=byId<HTMLInputElement>('inbound-'+source);
+  input.addEventListener('change',()=>{
+    const enabled=input.checked;
+    const permission=enabled?chrome.permissions.request({origins:inboundOrigins[source],permissions:['notifications']}):Promise.resolve(true);
+    void task(input,async()=>{
+      try {
+        if(!await permission) throw new Error('Inbox access or notifications were declined.');
+        await request({type:'inbound-watch',source,enabled});
+      } catch(error) {input.checked=!enabled;throw error;}
     });
   });
 }
