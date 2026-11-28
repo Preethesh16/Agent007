@@ -12,8 +12,23 @@ const sessionKey='inboundSeen';
 // Chrome serializes this function. Read only unread rows with recognized preview fields.
 export function captureUnreadPreviews(source:Source){
   const outlook=source==='outlook';
-  if(outlook?!/^\/mail\/(?:\d+\/)?inbox(?:\/|$)/i.test(location.pathname)
+  if(outlook?!/^\/mail\/(?:\d+\/)?(?:inbox(?:\/|$)|$)/i.test(location.pathname)
     :!/^\/web(?:\/|$)/.test(location.pathname)) return;
+  const outlookList=outlook?document.getElementById('MailList'):null;
+  if(outlookList){
+    const selectedFolder=document.querySelector('[role="treeitem"][aria-selected="true"][data-folder-name]');
+    if(selectedFolder&&!/^inbox$/i.test(selectedFolder.getAttribute('data-folder-name')??'')) return;
+    const list=outlookList.querySelector('[role="listbox"]');
+    if(!list&&!outlookList.querySelector('#EmptyState_MainMessage')) return;
+    const previews:{id:string;text:string}[]=[];
+    for(const row of Array.from(list?.querySelectorAll('[role="option"][data-convid]')??[]).slice(0,40)){
+      if(!row.querySelector('button[title="Mark as read" i],button[aria-label="Mark as read" i]')) continue;
+      const id=row.getAttribute('data-convid');
+      const text=row.getAttribute('aria-label')?.trim().slice(0,2048);
+      if(id&&id.length<=512&&text) previews.push({id,text});
+    }
+    return {url:location.href,previews};
+  }
   const list=document.querySelector(outlook?'[data-testid="message-list"],[role="listbox"]':'mws-conversations-list,mws-conversation-list');
   if(!list) return;
   const rows=list.querySelectorAll(outlook?'[data-item-id],[data-testid="message-list-item"]':'mws-conversation-list-item');

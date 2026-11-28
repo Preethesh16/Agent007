@@ -181,13 +181,16 @@ try {
     await popup.goto('chrome-extension://'+id+'/index.html');
     for(const source of ['outlook','sms']){
       const outlook=source==='outlook';
-      const inboxUrl=outlook?'https://outlook.live.com/mail/0/inbox/':'https://messages.google.com/web/conversations';
+      const inboxUrl=outlook?'https://outlook.live.com/mail/0/':'https://messages.google.com/web/conversations';
       const row=(id,text)=>outlook
-        ?`<div data-item-id="${id}" data-unread="true"><p data-testid="message-preview">${text}</p></div>`
+        ?`<div role="option" data-convid="${id}" aria-label="preview ${text}"><button title="Mark as read"></button></div>`
         :`<mws-conversation-list-item data-unread="true"><a href="/web/conversations/${id}"></a><mws-conversation-snippet>${text}</mws-conversation-snippet></mws-conversation-list-item>`;
       const inbox=await browser.newPage();
       await browser.route(inboxUrl,route=>route.fulfill({contentType:'text/html',body:outlook
-        ?`<div id="list" data-testid="message-list">${row('old','Your appointment is tomorrow.')}</div>`
+        ?`<div role="treeitem" aria-selected="true" data-folder-name="inbox"></div>
+          <div id="MailList"><div id="list" role="listbox">${row('old','Your appointment is tomorrow.')}
+          <div role="option" data-convid="read" aria-label="A read message"><button title="Mark as unread"></button></div>
+          </div></div>`
         :`<mws-conversations-list id="list">${row('old','Your appointment is tomorrow.')}</mws-conversations-list>`}));
       await inbox.goto(inboxUrl);
       await popup.locator('#inbound-'+source).check();

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join, isAbsolute } from 'node:path';
 import { MAX_MIME, parseEmail } from '../core/email';
@@ -28,7 +28,7 @@ let bridge:ReturnType<typeof serveCompanion>|undefined;
 let expanded=false;
 let captureOptions:{sources:Electron.DesktopCapturerSource[];languages:WindowLanguage[];until:number}|undefined;
 let captureTarget:{source:Electron.DesktopCapturerSource;language:WindowLanguage}|undefined;
-let captureSession:{cancel:AbortController;language:WindowLanguage}|undefined;
+let captureSession:{cancel:AbortController;language:WindowLanguage;discord:boolean;seen?:Set<string>}|undefined;
 let ocrBusy=false;
 let policy: Policy | undefined;
 let policyVersion = 0;
@@ -162,7 +162,8 @@ function showCompanion() {
     const target=captureTarget;
     if(!target||request.frame!==contents.mainFrame||!request.userGesture||!request.videoRequested||request.audioRequested){permit(null);return;}
     captureTarget=undefined;
-    captureSession={cancel:new AbortController(),language:target.language};
+    captureSession={cancel:new AbortController(),language:target.language,
+      discord:process.platform==='linux'&&/(?:^|\s[|–-]\s)Discord$/i.test(target.source.name.trim())};
     permit({video:target.source});
   });
   companion.once('ready-to-show',()=>{positionCompanion();if(companion) show(companion);});
@@ -221,6 +222,20 @@ ipcMain.handle('companion-window-frame',async(event,pixels:unknown)=>{
     if(active!==captureSession) return;
     const result=text?await assess({kind:'sms',text},url=>exactLookup(policy,url)):undefined;
     if(active!==captureSession) return;
+    if(active.discord&&text){
+      const lines=text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+      const previous=active.seen;
+      const added=lines.filter(line=>!previous?.has(line));
+      active.seen=new Set([...(previous??[]),...added].slice(-250));
+      if(previous&&added.length&&Notification.isSupported()){
+        const fresh=await assess({kind:'sms',text:added.join('\n')},url=>exactLookup(policy,url));
+        if(active!==captureSession) return;
+        if(fresh.verdict==='suspicious'||fresh.verdict==='verified_threat'){
+          new Notification({title:'Agent007 · Discord window',
+            body:'New visible text contains a possible scam signal. Verify independently before acting.'}).show();
+        }
+      }
+    }
     return {report:result?companionNotice(result,'window'):null,characters:text.length,checkedAt:Date.now()};
   } finally {ocrBusy=false;}
 });
