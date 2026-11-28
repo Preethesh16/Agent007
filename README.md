@@ -37,6 +37,10 @@ The enabled Outlook watcher can use local Qwen and Project-Bastion on new unread
 
 ### Automatic inbox previews and address checks
 
+In Brave, Chrome or Edge, enable **Watch opened Gmail messages** in the extension and grant Gmail and notification access. Agent007 checks the newest displayed message as you open it and shows a generic verdict. Message text and sender details stay out of the notification and session history.
+
+Enable **Check links before opening and protect pages** for cross-site links clicked on regular browser pages. A suspicious destination opens Agent007’s review page before the destination loads. Active signed threat matches are blocked without a continue button. The click check covers regular HTTP and HTTPS links and the supported Google link wrapper. Address-bar protection for unsigned destinations uses the `agent007` command.
+
 For a phone-free desktop demonstration, run `npm run demo:inbound`, or pass `--inbound-demo` to the packaged launcher. This opens **Demo Messenger** and its simulated email inbox beside the Agent007 companion. Use a **Deliver** button to simulate a sender. Agent007 checks each arrival automatically, updates its companion notice, and sends a system notification when supported. The demo uses local fixtures and no account.
 
 On the automatic monitoring branch, open the extension and enable **Watch Outlook inbox previews** or **Watch Google Messages inbox previews**. Grant access to that service and browser notifications. Keep the signed-in Outlook inbox or paired Google Messages tab open, including in the background. Agent007 samples recognized unread preview rows about every 30 seconds. The first scan establishes a baseline. New or changed previews produce a notification without opening the message. Notifications contain a generic verdict. Outlook support includes the English Outlook.com inbox layout in Chrome, including an empty inbox. Keep the inbox view open so its current message list remains available.

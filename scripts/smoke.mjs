@@ -179,6 +179,36 @@ try {
     const id=new URL(worker.url()).hostname;
     const popup=await browser.newPage();
     await popup.goto('chrome-extension://'+id+'/index.html');
+    const openedGmail='https://mail.google.com/mail/u/0/';
+    await browser.route(openedGmail,route=>route.fulfill({contentType:'text/html',body:
+      '<button id="open">Open message</button><main></main><script>document.querySelector("#open").onclick=()=>{'+
+      'location.hash="inbox/test-message";document.querySelector("main").innerHTML='+JSON.stringify(
+        '<h2 class="hP">Account warning</h2><article class="adn"><div class="a3s aiL">'+
+        'Urgent: please reply with your bank password immediately. private-gmail-marker</div></article>')+'}</script>'}));
+    const gmail=await browser.newPage();
+    await gmail.goto(openedGmail+'#inbox');
+    await popup.locator('#inbound-gmail').check();
+    await popup.waitForFunction(()=>!document.querySelector('#inbound-gmail').hasAttribute('aria-busy'));
+    await gmail.bringToFront();
+    await gmail.locator('#open').click();
+    await gmail.waitForFunction(()=>location.hash.endsWith('/test-message'));
+    const gmailNotice=await worker.evaluate(async()=>{
+      for(let attempt=0;attempt<60;attempt++){
+        const notice=globalThis.agent007Notifications.find(entry=>entry.id.startsWith('agent007:gmail:'));
+        if(notice) return notice.options;
+        await new Promise(done=>setTimeout(done,100));
+      }
+    });
+    assert.match(gmailNotice?.message??'',/scam indicators/,JSON.stringify({
+      gmail:await gmail.evaluate(()=>({hidden:document.hidden,body:!!document.querySelector('.adn .a3s.aiL')})),
+      worker:await worker.evaluate(async()=>({flags:await chrome.storage.local.get('gmailOpenWatch'),
+        registration:await chrome.scripting.getRegisteredContentScripts()})),
+    }));
+    assert.doesNotMatch(JSON.stringify(gmailNotice),/private-gmail-marker|bank password/);
+    await popup.locator('#inbound-gmail').uncheck();
+    await popup.waitForFunction(()=>!document.querySelector('#inbound-gmail').hasAttribute('aria-busy'));
+    await gmail.close();
+    await browser.unroute(openedGmail);
     for(const source of ['outlook','sms']){
       const outlook=source==='outlook';
       const inboxUrl=outlook?'https://outlook.live.com/mail/0/':'https://messages.google.com/web/conversations';
@@ -659,6 +689,21 @@ try {
     assert.match(competing.find(reply=>!reply.ok).error,/not newer/);
     await popup.locator('#background').check();
     await popup.getByText(/1 verified URL rule/).waitFor();
+    const clicked=await browser.newPage();
+    const linkPage='https://example.org/agent007-click-test';
+    await browser.route(linkPage,route=>route.fulfill({contentType:'text/html',
+      body:`<a id="suspicious" href="${reviewUrl}">Visit page</a><a id="known" href="${url}">Known threat</a>`}));
+    await clicked.goto(linkPage);
+    const previousRequests=suspiciousRequests;
+    await clicked.locator('#suspicious').click();
+    await clicked.getByRole('heading',{name:'Suspicious destination'}).waitFor({timeout:8000});
+    assert.equal(suspiciousRequests,previousRequests);
+    await clicked.goto(linkPage);
+    await clicked.locator('#known').click();
+    await clicked.getByRole('heading',{name:'Agent007 blocked navigation'}).waitFor({timeout:8000});
+    assert.equal(await clicked.getByRole('button',{name:'Continue to destination'}).isVisible(),false);
+    await clicked.close();
+    await browser.unroute(linkPage);
     const target=await browser.newPage();
     await target.goto(origin+'/other');
     const warning=target.locator('#agent007-page-warning').getByRole('alert');

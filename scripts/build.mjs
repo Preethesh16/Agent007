@@ -18,6 +18,7 @@ await Promise.all([
       AGENT007_OLLAMA_PORT:JSON.stringify(Number(process.env.AGENT007_OLLAMA_PORT??11434)),
       AGENT007_SPECIALIST_PORT:JSON.stringify(Number(process.env.AGENT007_SPECIALIST_PORT??8767))}}),
   build({...common,entryPoints:['src/extension/view.ts'],outfile:'dist/extension/view.js',platform:'browser'}),
+  build({...common,entryPoints:['src/extension/browser-watch-content.ts'],outfile:'dist/extension/browser-watch-content.js',platform:'browser'}),
   build({...common,entryPoints:['src/extension/review.ts'],outfile:'dist/extension/review.js',platform:'browser'}),
   build({...common,entryPoints:['src/extension/blocked.ts'],outfile:'dist/extension/blocked.js',platform:'browser'}),
   ...['desktop','extension'].flatMap(dir=>['index.html','style.css'].map(file=>cp('src/ui/'+file,'dist/'+dir+'/'+file))),

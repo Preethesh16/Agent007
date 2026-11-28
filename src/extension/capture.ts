@@ -6,7 +6,7 @@ export const webmailHosts = {
 };
 
 // Chrome serializes this function for isolated-world execution. Keep it self-contained.
-export function capture(mode: 'website'|'email'|'selection', hosts:typeof webmailHosts, expected?:{text:string;url:string}): ScanRequest | undefined {
+export function capture(mode: 'website'|'email'|'selection'|'opened-gmail', hosts:typeof webmailHosts, expected?:{text:string;url:string}): ScanRequest | undefined {
   const cap = (s: string | null | undefined, max=16_384) => s?.trim().slice(0,max) || undefined;
   const visible = (element:Element) => element.getClientRects().length>0
     &&element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
@@ -101,9 +101,10 @@ export function capture(mode: 'website'|'email'|'selection', hosts:typeof webmai
     if(comparable(text)!==comparable(expected.text)) return;
     return {kind:'message',text:cap(text),...destinations(root,selected.getRangeAt(0))};
   }
-  if(mode==='email'){
-    const selected = getSelection();
+  if(mode==='email'||mode==='opened-gmail'){
+    const selected = mode==='email'?getSelection():null;
     const gmail=location.hostname===hosts.gmail;
+    if(mode==='opened-gmail'&&!gmail) return;
     const selector=gmail?'.adn .a3s.aiL':hosts.outlook.includes(location.hostname)?'[data-testid="message-body"]':undefined;
     if(!selector) return;
     const displayed=Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(visible);
@@ -117,8 +118,9 @@ export function capture(mode: 'website'|'email'|'selection', hosts:typeof webmai
       if(selection) return {kind:'email',text:selection,...destinations(anchor,range)};
       return;
     }
-    if(displayed.length!==1) return;
-    const root=displayed[0];
+    if(mode==='email'&&displayed.length!==1) return;
+    const root=displayed.at(-1);
+    if(!root) return;
     let from: string | undefined;
     let fromName: string | undefined;
     let subject: string | undefined;

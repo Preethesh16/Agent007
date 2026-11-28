@@ -1,5 +1,7 @@
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import { basename, join, isAbsolute } from 'node:path';
 import { MAX_MIME, parseEmail } from '../core/email';
 import { addFeedback, readFeedback, readFeedbackCounts } from '../core/feedback';
@@ -178,11 +180,32 @@ async function restoreWidgetPosition(){
     if(Number.isFinite(value.x)&&Number.isFinite(value.y)) widgetAnchor={x:value.x,y:value.y};
   } catch {/* Start at the screen corner until a position is saved. */}
 }
+const runCompositor=promisify(execFile);
+const pendingPins=new WeakSet<BrowserWindow>();
+async function pinOnHyprland(target:BrowserWindow){
+  if(process.platform!=='linux'||!process.env.HYPRLAND_INSTANCE_SIGNATURE) return;
+  for(let attempt=0;attempt<4;attempt++){
+    if(target.isDestroyed()||!target.isVisible()) return;
+    const {stdout}=await runCompositor('hyprctl',['clients','-j'],{timeout:1200});
+    const windows=JSON.parse(stdout) as {pid:number;title:string;address:string;pinned:boolean}[];
+    const current=windows.find(item=>item.pid===process.pid&&item.title==='Agent007 Companion');
+    if(current&&/^0x[0-9a-f]+$/i.test(current.address)){
+      if(!current.pinned) await runCompositor('hyprctl',['eval',
+        `hl.dispatch(hl.dsp.window.pin({window="address:${current.address}"}))`],{timeout:1200});
+      return;
+    }
+    await new Promise(resolve=>setTimeout(resolve,150));
+  }
+}
 function showCompanion() {
   const show=(target:BrowserWindow)=>{
     if(process.platform==='win32'||process.platform==='linux'&&process.env.XDG_SESSION_TYPE==='wayland'
       &&app.commandLine.getSwitchValue('ozone-platform')!=='x11') target.show();
     else target.showInactive();
+    if(!pendingPins.has(target)){
+      pendingPins.add(target);
+      void pinOnHyprland(target).catch(()=>{}).finally(()=>pendingPins.delete(target));
+    }
   };
   if(companion&&!companion.isDestroyed()){show(companion);return;}
   expanded=false;
@@ -190,6 +213,7 @@ function showCompanion() {
   companion=new BrowserWindow({x:area.x+area.width-146,y:area.y+area.height-166,width:130,height:150,
     title:'Agent007 Companion',show:false,frame:false,transparent:true,resizable:false,skipTaskbar:process.platform!=='win32',
     alwaysOnTop:true,hasShadow:false,webPreferences:{preload:join(__dirname,'preload.cjs'),partition:'agent007-companion',contextIsolation:true,sandbox:true,nodeIntegration:false}});
+  if(process.platform==='darwin') companion.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true});
   companion.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   companion.webContents.on('will-navigate',event=>event.preventDefault());
   companion.once('closed',()=>{stopWindowCapture();companion=undefined;});

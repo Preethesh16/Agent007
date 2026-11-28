@@ -1,9 +1,9 @@
 import { modelPreview } from '../core/model';
 import type { Assessment, Kind } from '../core/scan';
 import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, status, task } from '../ui/render';
-import { inboundOrigins } from './inbound-origins';
+import { gmailOrigins, inboundOrigins } from './inbound-origins';
 import { chatOrigins } from './chat-capture';
-type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;inbound?:Partial<Record<'outlook'|'sms',boolean>>;companion:{enabled:boolean;connected:boolean;chat:boolean;error?:string}};
+type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;gmail:boolean;inbound?:Partial<Record<'outlook'|'sms',boolean>>;companion:{enabled:boolean;connected:boolean;chat:boolean;error?:string}};
 let scanGeneration=0;
 let statusGeneration=0;
 let displayingBackground=false;
@@ -64,6 +64,7 @@ async function showStatus(){
   const s=await request<State>({type:'status'});
   if(generation!==statusGeneration) return;
   byId<HTMLInputElement>('background').checked=s.enabled;
+  byId<HTMLInputElement>('inbound-gmail').checked=s.gmail===true;
   for(const source of ['outlook','sms'] as const) byId<HTMLInputElement>('inbound-'+source).checked=s.inbound?.[source]===true;
   byId<HTMLInputElement>('experimental-advisories').checked=s.experimentalAdvisories;
   byId('protection-status').textContent=s.enabled
@@ -130,6 +131,17 @@ for(const source of ['outlook','sms'] as const){
     });
   });
 }
+const gmail=byId<HTMLInputElement>('inbound-gmail');
+gmail.addEventListener('change',()=>{
+  const enabled=gmail.checked;
+  const permission=enabled?chrome.permissions.request({origins:gmailOrigins,permissions:['notifications']}):Promise.resolve(true);
+  void task(gmail,async()=>{
+    try {
+      if(!await permission) throw new Error('Gmail or notifications access was declined.');
+      await request({type:'gmail-open-watch',enabled});
+    } catch(error) {gmail.checked=!enabled;throw error;}
+  });
+});
 setInterval(()=>{if(byId<HTMLInputElement>('connect-companion').checked) void showStatus().catch(()=>{});},2000);
 byId('scan-form').addEventListener('submit',event=>{
   event.preventDefault();

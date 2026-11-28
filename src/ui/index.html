@@ -28,10 +28,11 @@
 <h2>Protection settings</h2>
 <p id="protection-status" class="hint"></p>
 <p id="os-protection-status" class="hint" aria-live="polite" hidden></p>
-<div id="browser-quick-setup" hidden><button id="enable-browser" type="button">Enable automatic page warnings</button><p class="hint">Checks pages locally as you browse. Suspicious findings are advisory and can be wrong.</p></div>
-<label id="background-opt" class="check" hidden><input type="checkbox" id="background"> Enable browser background protection</label>
+<div id="browser-quick-setup" hidden><button id="enable-browser" type="button">Enable browser protection</button><p class="hint">Checks clicked links before opening them and warns about suspicious pages.</p></div>
+<label id="background-opt" class="check" hidden><input type="checkbox" id="background"> Check links before opening and protect pages</label>
 <label id="advisories-opt" class="check" hidden><input type="checkbox" id="experimental-advisories"> Try experimental website and chat alerts</label>
 <div id="inbound-opt" hidden>
+  <label class="check"><input type="checkbox" id="inbound-gmail"> Watch opened Gmail messages</label>
   <label class="check"><input type="checkbox" id="inbound-outlook"> Watch Outlook inbox previews</label>
   <label class="check"><input type="checkbox" id="inbound-sms"> Watch Google Messages inbox previews</label>
   <p class="hint">Keep a signed-in inbox tab open. New unread previews are checked locally. Browser notifications show the result.</p>

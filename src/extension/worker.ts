@@ -9,6 +9,7 @@ import { matchesPage } from './page-identity';
 import { desktopCompanion } from './companion';
 import { inboundWatch } from './inbound-watch';
 import { navigationGuard } from './navigation-guard';
+import {browserWatch} from './browser-watch';
 import { chatHost } from './chat-capture';
 declare const AGENT007_POLICY_KEY: string;
 const hostScopes=['http://*/*','https://*/*'];
@@ -212,6 +213,7 @@ async function configureBackground(enabled:boolean) {
   await chrome.storage.local.set({enabled});
   try {
     const active=await updateRules();
+    await browser.refresh(enabled);
     if(enabled) void chrome.tabs.query({active:true}).then(tabs=>{
       for(const tab of tabs) if(tab.id!==undefined&&tab.status==='complete') void checkWebsite(tab.id,tab.url).catch(()=>{});
     }).catch(()=>{});
@@ -251,11 +253,20 @@ chrome.contextMenus.onClicked.addListener((info,tab)=>{
   })().catch(()=>{});
 });
 const inbound=inboundWatch();
-const review=navigationGuard(url=>scan({kind:'url',url}));
+const navigationGuardApi=navigationGuard(url=>scan({kind:'url',url}));
+const browser=browserWatch(scan);
 chrome.runtime.onMessage.addListener((message,sender,send)=>{
   if(sender.id!==chrome.runtime.id) return false;
-  const navigation=review(message?.type,sender);
+  const navigation=navigationGuardApi.review(message?.type,sender);
   if(navigation){void navigation.then(send,()=>send(undefined));return true;}
+  if(message?.type==='guard-link'){
+    void config().then(state=>state.enabled?navigationGuardApi.guard(message,sender):undefined).then(send,()=>send(undefined));
+    return true;
+  }
+  if(message?.type==='gmail-opened'){
+    void browser.inspect(message.url,sender).then(send,()=>send(undefined));
+    return true;
+  }
   if(message?.type==='interception'&&sender.frameId===0&&sender.url?.startsWith(blockPage+'#')){
     // Resolve only the token attached to this extension document. A webpage cannot supply a URL.
     void checkInterception(sender.url.slice(blockPage.length+1))
@@ -300,10 +311,11 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         await rulesQueue;
         const {enabled,experimentalAdvisories,policy}=await config();
         return {enabled,experimentalAdvisories,policy:!!policy,active:(await chrome.declarativeNetRequest.getSessionRules()).length,
-          companion:await companion.status(),inbound:await inbound.status()};
+          companion:await companion.status(),inbound:await inbound.status(),gmail:await browser.enabled()};
       }
       case 'companion': return companion.toggle(message.enabled===true);
       case 'inbound-watch': return inbound.toggle(message.source,message.enabled===true);
+      case 'gmail-open-watch': return browser.toggle(message.enabled===true);
       case 'chat-watch': return companion.chat(message.enabled===true);
       case 'experimental-advisories': {
         const enabled=message.enabled===true;
