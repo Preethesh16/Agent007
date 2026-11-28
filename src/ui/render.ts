@@ -1,6 +1,6 @@
 import { MAX_TEXT, type Assessment, type Kind } from '../core/scan';
 import { feedbackReport, readFeedbackCounts, type Feedback } from '../core/feedback';
-import { highlightedEvidence } from '../core/highlights';
+import {plainResult} from '../core/plain-result';
 export const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 export const status = (message: string) => { byId('status').textContent = message; };
 export function checkedScanText(text:string) {
@@ -9,33 +9,15 @@ export function checkedScanText(text:string) {
 }
 export const content = () => checkedScanText(byId<HTMLTextAreaElement>('text').value);
 export const kind = () => byId<HTMLSelectElement>('kind').value as 'email'|'sms'|'url'|'message';
-const verdicts = {verified_threat:'Verified threat',suspicious:'Suspicious · verify independently',
-  no_clear_indicators:'No clear indicators in available evidence',unable_to_assess:'Unable to assess'};
-const actions = {verify_independently:'Verify through the organization’s official app or a contact you already know.',
-  verify_payment:'Confirm changed payment details with the recipient using a previously known phone number.',
-  avoid_destination:'Avoid this destination. Open the intended service independently.',
-  review_coverage:'Review the checks below. Verify independently before entering sensitive information.'};
-const labels: Record<string,string> = {content:'Message text',sender:'Sender',authentication:'Trusted mail authentication',
-  attachmentQr:'Attachment QR inspection',reputation:'Trusted threat policy',destinations:'Destinations',page:'Page evidence'};
 export function render(result: Assessment, open?: () => Promise<void>) {
   const area = byId('result'); area.hidden=false; area.dataset.verdict=result.verdict; area.replaceChildren();
   const add = (tag: string,text: string,parent: HTMLElement = area) => {
     const node = document.createElement(tag); node.textContent=text; parent.append(node); return node;
   };
-  add('h2',verdicts[result.verdict]);
-  if (result.domain) add('p',`Controlling domain: ${result.domain}`);
-  const {reasons,modelApplied}=highlightedEvidence(result);
-  if (reasons.length) {
-    const list=add('ul','');
-    for (const item of reasons) add('li',item.detail,list);
-  }
-  if (modelApplied) add('p','Model reviewed the highlighted findings.').className='hint';
-  add('p',actions[result.action]);
-  const details = add('details','');
-  add('summary','Evidence and coverage',details);
-  const list = add('ul','',details);
-  for (const item of result.evidence) add('li',`${item.id} · ${item.detail}`,list);
-  for (const [check,value] of Object.entries(result.coverage)) add('li',`${labels[check] ?? check}: ${value}`,list);
+  const copy=plainResult(result);
+  add('h2',copy.verdict);
+  add('p',`What to do now: ${copy.next}`);
+  if(copy.tool) add('p',`Tool used: ${copy.tool}`).className='hint';
   if (open) {
     const button = add('button','Confirm and open') as HTMLButtonElement;
     button.id='confirm-open';

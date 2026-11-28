@@ -1,6 +1,6 @@
 import { modelPreview } from '../core/model';
 import type { Assessment, Kind } from '../core/scan';
-import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, status, task } from '../ui/render';
+import { byId, content, hideScanFeedback, render, showFeedbackCounts, showScanFeedback, status, task } from '../ui/render';
 import { chatOrigins } from './chat-capture';
 type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;companion:{enabled:boolean;connected:boolean;chat:boolean;error?:string}};
 let scanGeneration=0;
@@ -16,7 +16,8 @@ function showResult(result:Assessment,generation:number,surface:Kind|undefined,b
   if(generation!==scanGeneration) return;
   displayingBackground=background;
   render(result);
-  showScanFeedback(surface,result,report=>request({type:'feedback',report}));
+  showScanFeedback((result as Assessment & {kind?:Kind}).kind??surface,result,report=>request({type:'feedback',report}));
+  if((result as Assessment & {decisionSource?:string}).decisionSource) return;
   if(!result.evidence.length) return;
   const button=document.createElement('button');
   button.type='button';button.className='secondary';button.textContent='Explain with desktop model';
@@ -77,7 +78,7 @@ async function showStatus(){
       :'Chat watch needs a connected desktop companion. Finish browser setup first.'
     :'Chat watch is off.';
 }
-for(const id of ['page','webmail','background-opt','advisories-opt','companion-opt','browser-quick-setup']) byId(id).hidden=false;
+byId('kind').closest('.fields')?.setAttribute('hidden','');
 byId('enable-browser').addEventListener('click',()=>{
   const grant=chrome.permissions.request({origins:['http://*/*','https://*/*']});
   void task(byId('enable-browser'),async()=>{
@@ -119,8 +120,8 @@ setInterval(()=>{if(byId<HTMLInputElement>('connect-companion').checked) void sh
 byId('scan-form').addEventListener('submit',event=>{
   event.preventDefault();
   void task(byId('scan'),async()=>{
-    const type=kind();
-    await scan(()=>({type:'scan',request:type==='url'?{kind:type,url:content()}:{kind:type,text:content()}}),type);
+    const value=content().trim();
+    await scan(()=>({type:'scan',request:{kind:'message',text:value}}),'message');
   });
 });
 for(const [control,type,surface] of [['page','page','website'],['webmail','email','email']] as const) byId(control).addEventListener('click',()=>

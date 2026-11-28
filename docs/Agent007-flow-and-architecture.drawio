@@ -1,0 +1,186 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" modified="2026-11-28T03:49:31.559923+00:00" agent="Agent007" version="24.7.17" type="device" pages="3">
+  <diagram id="user-flow" name="1 · User flow">
+    <mxGraphModel dx="1280" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="760" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Agent007 · User flow" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#172033;fontSize=26;fontStyle=1;align=left;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="45" y="28" width="1190" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="On demand only: nothing is checked until the person presses Check." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#475569;fontSize=14;fontStyle=0;align=left;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="45" y="78" width="1190" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="u1" value="Paste SMS, email or URL&lt;br&gt;or attach a website screenshot" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F8FB;strokeColor=#CBD5E1;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="65" y="175" width="225" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="u2" value="Press Check" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#D97706;strokeWidth=2;fontColor=#172033;fontSize=18;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="355" y="175" width="175" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="u3" value="Qwen identifies input&lt;br&gt;and chooses one tool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="595" y="175" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="u4" value="Selected specialist&lt;br&gt;checks the content" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0FDFA;strokeColor=#0F766E;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="880" y="175" width="250" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="u5" value="Specialist returns&lt;br&gt;model evidence" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0FDFA;strokeColor=#0F766E;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="880" y="390" width="250" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="u6" value="Qwen decides&lt;br&gt;the verdict and action" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="595" y="390" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="u7" value="See verdict, what to do&lt;br&gt;and tool used" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#D97706;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="260" y="390" width="270" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="u8" value="If a model cannot check it:&lt;br&gt;“Could not check this”" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F8FB;strokeColor=#94A3B8;strokeWidth=2;fontColor=#172033;fontSize=15;fontStyle=0;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="780" y="585" width="350" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="ue1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="u1" target="u2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ue2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="u2" target="u3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ue3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="u3" target="u4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ue4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="u4" target="u5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ue5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="u5" target="u6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ue6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="u6" target="u7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ue7" value="unavailable" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#94A3B8;strokeWidth=2;fontColor=#94A3B8;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="u4" target="u8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="data-flow" name="2 · Data flow">
+    <mxGraphModel dx="1280" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="760" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Agent007 · Data flow" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#172033;fontSize=26;fontStyle=1;align=left;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="45" y="28" width="1190" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Model inference is local. An explicit website check may fetch the page from the internet." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#475569;fontSize=14;fontStyle=0;align=left;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="45" y="78" width="1190" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="d1" value="Person&lt;br&gt;paste or screenshot" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F8FB;strokeColor=#CBD5E1;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="230" width="180" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="d2" value="Desktop companion&lt;br&gt;or browser extension" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#D97706;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="290" y="230" width="215" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="d3" value="Agent core&lt;br&gt;input and tool orchestration" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="560" y="230" width="230" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="d4" value="Qwen3 4B&lt;br&gt;route, then final decision" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="845" y="145" width="255" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="d5" value="Specialist tool&lt;br&gt;SMS · email · URL · website · image" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0FDFA;strokeColor=#0F766E;strokeWidth=2;fontColor=#172033;fontSize=15;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="845" y="365" width="255" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="d6" value="Short result card&lt;br&gt;verdict · action · tool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#D97706;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="290" y="520" width="215" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="de1" value="input" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="d1" target="d2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de2" value="check request" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="d2" target="d3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de3" value="input + available tools" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="d3" target="d4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de4" value="chosen tool" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="d4" target="d3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de5" value="selected input" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="d3" target="d5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de6" value="model evidence" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="d5" target="d3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de7" value="evidence for verdict" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="d3" target="d4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de8" value="verdict + action + tool" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="d3" target="d6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de9" value="shown to person" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="d6" target="d1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dnote" value="Website checks also fetch bounded page HTML. Screenshot checks pass image pixels to the visual model." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F8FB;strokeColor=#CBD5E1;strokeWidth=2;fontColor=#172033;fontSize=14;fontStyle=0;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="560" y="570" width="605" height="70" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="system-architecture" name="3 · System architecture">
+    <mxGraphModel dx="1280" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="760" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Agent007 · System architecture" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#172033;fontSize=26;fontStyle=1;align=left;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="45" y="28" width="1190" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Local demo runtime. The four text and page models form the tool layer; Qwen makes the decision." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#475569;fontSize=14;fontStyle=0;align=left;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="45" y="78" width="1190" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" value="Desktop companion&lt;br&gt;Electron" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#D97706;strokeWidth=2;fontColor=#172033;fontSize=17;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="65" y="165" width="250" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" value="Browser extension&lt;br&gt;Chrome / Edge" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#D97706;strokeWidth=2;fontColor=#172033;fontSize=17;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="365" y="165" width="250" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" value="Agent core&lt;br&gt;route → tool → verdict" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontColor=#172033;fontSize=17;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="665" y="165" width="280" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" value="Result card&lt;br&gt;verdict · next step · tool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7ED;strokeColor=#D97706;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="995" y="165" width="220" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="a5" value="Local Ollama&lt;br&gt;Qwen3 4B decision maker" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="665" y="360" width="255" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="a6" value="Python specialist service&lt;br&gt;SMS-Shield · Project-Bastion&lt;br&gt;PhishScout v2 · Wegis" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0FDFA;strokeColor=#0F766E;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="205" y="360" width="330" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="a7" value="Local Ollama&lt;br&gt;Qwen3-VL screenshot tool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F0FDFA;strokeColor=#0F766E;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="980" y="360" width="235" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="a8" value="Website page fetcher&lt;br&gt;bounded HTML snapshot" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F5F8FB;strokeColor=#94A3B8;strokeWidth=2;fontColor=#172033;fontSize=16;fontStyle=0;align=center;verticalAlign=middle;spacing=12;shadow=0;" vertex="1" parent="1">
+          <mxGeometry x="205" y="555" width="330" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="ae1" value="manual Check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="a1" target="a3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ae2" value="manual Check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="a2" target="a3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ae3" value="result" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="a3" target="a4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ae4" value="route + decide" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="a3" target="a5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ae5" value="text / URL / page" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="a3" target="a6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ae6" value="screenshot" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="a3" target="a7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ae7" value="website URL" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="a3" target="a8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ae8" value="page text" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#475569;strokeWidth=2;fontColor=#475569;fontSize=13;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="a8" target="a6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

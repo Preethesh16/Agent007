@@ -1,4 +1,7 @@
 node_modules/
 dist/
 coverage/
+work/
 *.log
+__pycache__/
+*.pyc

@@ -5,6 +5,7 @@ import { smsLureEvidence } from './sms-evidence';
 export const MAX_TEXT = 16_384;
 export const MAX_TARGETS = 8;
 export const MAX_URL = 4096;
+export const MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024;
 // A textarea normalizes line endings. A CRLF pair can consume two input characters.
 export function previewScanText(text:string) {
   const limit=MAX_TEXT+1;
@@ -20,6 +21,7 @@ export type Observation = {
 };
 export type ScanRequest = {
   kind: Kind; text?: string; urlText?: string; url?: string; from?: string; fromName?: string; replyTo?: string;
+  screenshot?: {mime:'image/png'|'image/jpeg';data:string};
   links?: {url: string; label?: string}[]; formActions?: string[]; formGetActions?:string[];
   sensitiveForm?: boolean; attachmentCount?: number; qrCount?: number; attachmentQr?:Coverage;
   destinationsIncomplete?:boolean; pageIncomplete?:boolean;
@@ -81,6 +83,12 @@ export function isScanRequest(value: unknown): value is ScanRequest {
   if (!value || typeof value !== 'object') return false;
   const r = value as ScanRequest;
   return ['email','sms','url','website','message'].includes(r.kind)
+    && (r.screenshot === undefined || (r.kind==='message'||r.kind==='website')
+      && !!r.screenshot && typeof r.screenshot === 'object'
+      && ['image/png','image/jpeg'].includes(r.screenshot.mime)
+      && typeof r.screenshot.data === 'string' && r.screenshot.data.length > 0
+      && r.screenshot.data.length <= Math.ceil(MAX_SCREENSHOT_BYTES / 3) * 4
+      && /^[A-Za-z0-9+/]+={0,2}$/.test(r.screenshot.data))
     && [r.text,r.url,r.from,r.replyTo].every(v => v === undefined || typeof v === 'string' && v.length <= MAX_TEXT)
     && (r.fromName === undefined || r.kind==='email' && typeof r.fromName === 'string' && r.fromName.length <= 320)
     && (r.urlText === undefined || r.kind!=='website'

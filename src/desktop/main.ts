@@ -7,6 +7,8 @@ import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../
 import { localWebRisk } from '../core/reputation';
 import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
 import { activeReputationMatch, assess, isScanRequest, parseTarget, previewScanText, type Assessment } from '../core/scan';
+import {askAgent} from '../core/agent';
+import {fetchWebsitePage} from './website-fetch';
 import { nativeStatusLabels } from './native-status-labels';
 import { nativeStatusPath, readNativeStatus } from './native-status';
 import { connectNativeHost } from './native-messaging';
@@ -25,6 +27,9 @@ let tray: Tray | undefined;
 let companion:BrowserWindow|undefined;
 let bridge:ReturnType<typeof serveCompanion>|undefined;
 let expanded=false;
+let widgetAnchor:{x:number;y:number}|undefined;
+let widgetDrag:{screenX:number;screenY:number;windowX:number;windowY:number}|undefined;
+let widgetSaveTimer:NodeJS.Timeout|undefined;
 let captureOptions:{sources:Electron.DesktopCapturerSource[];languages:WindowLanguage[];until:number}|undefined;
 let captureTarget:{source:Electron.DesktopCapturerSource;language:WindowLanguage}|undefined;
 let captureSession:{cancel:AbortController;language:WindowLanguage}|undefined;
@@ -89,6 +94,10 @@ function allowedScan(request:unknown) {
   if(!isScanRequest(request)) throw new Error('Invalid scan request.');
   return assess(request,policyLookup);
 }
+function agentScan(request:unknown) {
+  if(!isScanRequest(request)) throw new Error('Invalid scan request.');
+  return askAgent(request,policyLookup,fetch,Number(process.env.AGENT007_OLLAMA_PORT??11434),fetchWebsitePage);
+}
 
 const policyFile = () => join(app.getPath('userData'),'signed-policy.json');
 const feedbackFile = () => join(app.getPath('userData'),'pilot-feedback.json');
@@ -134,10 +143,28 @@ function sender(event: Electron.IpcMainInvokeEvent) {
 }
 function positionCompanion() {
   if(!companion||companion.isDestroyed()) return;
-  const {x,y,width,height}=screen.getDisplayMatching(companion.getBounds()).workArea;
-  const w=Math.min(width,expanded?370:76);
-  const h=Math.min(height,expanded?380:76);
-  companion.setBounds({x:x+Math.max(0,width-w-16),y:y+Math.max(0,height-h-14),width:w,height:h});
+  const display=widgetAnchor?screen.getDisplayNearestPoint(widgetAnchor):screen.getPrimaryDisplay();
+  const {x,y,width,height}=display.workArea;
+  const w=Math.min(width,expanded?370:130);
+  const h=Math.min(height,expanded?540:150);
+  const anchor=widgetAnchor??{x:x+width-16,y:y+height-16};
+  const left=Math.max(x,Math.min(Math.round(anchor.x-w),x+width-w));
+  const top=Math.max(y,Math.min(Math.round(anchor.y-h),y+height-h));
+  companion.setBounds({x:left,y:top,width:w,height:h});
+  widgetAnchor={x:left+w,y:top+h};
+}
+const widgetPositionFile=()=>join(app.getPath('userData'),'widget-position.json');
+function saveWidgetPosition(){
+  if(widgetSaveTimer) clearTimeout(widgetSaveTimer);
+  widgetSaveTimer=setTimeout(()=>{
+    if(widgetAnchor) void writeFile(widgetPositionFile(),JSON.stringify(widgetAnchor)).catch(()=>{});
+  },250);
+}
+async function restoreWidgetPosition(){
+  try {
+    const value=JSON.parse(await readFile(widgetPositionFile(),'utf8'));
+    if(Number.isFinite(value.x)&&Number.isFinite(value.y)) widgetAnchor={x:value.x,y:value.y};
+  } catch {/* Start at the screen corner until a position is saved. */}
 }
 function showCompanion() {
   const show=(target:BrowserWindow)=>{
@@ -146,9 +173,9 @@ function showCompanion() {
     else target.showInactive();
   };
   if(companion&&!companion.isDestroyed()){show(companion);return;}
-  expanded=false;
+  expanded=true;
   const area=screen.getPrimaryDisplay().workArea;
-  companion=new BrowserWindow({x:area.x+area.width-92,y:area.y+area.height-90,width:76,height:76,
+  companion=new BrowserWindow({x:area.x+area.width-386,y:area.y+area.height-554,width:370,height:540,
     title:'Agent007 Companion',show:false,frame:false,transparent:true,resizable:false,skipTaskbar:process.platform!=='win32',
     alwaysOnTop:true,hasShadow:false,webPreferences:{preload:join(__dirname,'preload.cjs'),partition:'agent007-companion',contextIsolation:true,sandbox:true,nodeIntegration:false}});
   companion.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -174,19 +201,43 @@ function companionSender(event:Electron.IpcMainInvokeEvent){
 ipcMain.handle('companion-toggle',(event,open:unknown)=>{
   companionSender(event);expanded=open===true;positionCompanion();
 });
+ipcMain.handle('companion-drag-start',(event,x:unknown,y:unknown)=>{
+  companionSender(event);
+  if(typeof x!=='number'||typeof y!=='number'||!Number.isFinite(x)||!Number.isFinite(y)) return;
+  const bounds=companion!.getBounds();
+  widgetDrag={screenX:x,screenY:y,windowX:bounds.x,windowY:bounds.y};
+});
+ipcMain.handle('companion-drag-move',(event,x:unknown,y:unknown)=>{
+  companionSender(event);
+  if(!widgetDrag||typeof x!=='number'||typeof y!=='number'||!Number.isFinite(x)||!Number.isFinite(y)) return;
+  const w=companion!.getBounds().width,h=companion!.getBounds().height;
+  const left=widgetDrag.windowX+x-widgetDrag.screenX;
+  const top=widgetDrag.windowY+y-widgetDrag.screenY;
+  const area=screen.getDisplayNearestPoint({x:Math.round(left+w/2),y:Math.round(top+h/2)}).workArea;
+  const clampedX=Math.max(area.x,Math.min(Math.round(left),area.x+area.width-w));
+  const clampedY=Math.max(area.y,Math.min(Math.round(top),area.y+area.height-h));
+  companion!.setPosition(clampedX,clampedY);
+  widgetAnchor={x:clampedX+w,y:clampedY+h};
+  saveWidgetPosition();
+});
+ipcMain.handle('companion-drag-end',async event=>{
+  companionSender(event);widgetDrag=undefined;
+  saveWidgetPosition();
+});
 ipcMain.handle('companion-settings',event=>{companionSender(event);show();});
-ipcMain.handle('companion-scan',(event,request:unknown)=>{companionSender(event);return allowedScan(request);});
+ipcMain.handle('companion-scan',(event,request:unknown)=>{companionSender(event);return agentScan(request);});
 ipcMain.handle('companion-email',async(event,bytes:unknown)=>{
   companionSender(event);
   if(!(bytes instanceof ArrayBuffer)||bytes.byteLength>MAX_MIME) throw new Error('Choose an original .eml under 5 MiB.');
-  return allowedScan(await parseEmail(new Uint8Array(bytes)));
+  return agentScan(await parseEmail(new Uint8Array(bytes)));
 });
 ipcMain.handle('companion-current',event=>{companionSender(event);return bridge?.current();});
 ipcMain.handle('browser-setup',async(event,id:unknown)=>{
   sender(event);
   if(typeof id!=='string') throw new Error('Enter the Agent007 extension ID.');
   const bundle=app.isPackaged?join(process.resourcesPath,'browser-host'):join(__dirname,'..','native');
-  return installBrowserHost(id.trim(),bundle,app.getPath('userData'),join(app.getPath('appData'),'agent007-browser-host'));
+  return installBrowserHost(id.trim(),bundle,app.getPath('userData'),join(app.getPath('appData'),'agent007-browser-host'),
+    process.execPath,app.isPackaged?undefined:app.getAppPath());
 });
 function stopWindowCapture(){
   captureSession?.cancel.abort();captureSession=undefined;captureOptions=undefined;captureTarget=undefined;
@@ -227,8 +278,8 @@ ipcMain.handle('companion-window-stop',event=>{companionSender(event);stopWindow
 ipcMain.handle('scan', (event, request: unknown, model: unknown) => {
   sender(event);
   invalidateOpen();
-  const generation=beginExplanationScan();
-  return allowedScan(request).then(assessment=>offerExplanation(assessment,model===true,generation));
+  beginExplanationScan();
+  return agentScan(request).then(assessment=>({assessment}));
 });
 ipcMain.handle('paste', async event => {
   sender(event);
@@ -237,14 +288,14 @@ ipcMain.handle('paste', async event => {
 ipcMain.handle('email', async (event, useModel: unknown) => {
   sender(event);
   invalidateOpen();
-  const generation=beginExplanationScan();
+  beginExplanationScan();
   const result = await dialog.showOpenDialog(window!, {
     properties:['openFile'], filters:[{name:'Original email', extensions:['eml']}],
   });
   if (result.canceled) return null;
   const file = result.filePaths[0];
   if (!file.toLowerCase().endsWith('.eml') || (await stat(file)).size > MAX_MIME) throw new Error('Choose an original .eml under 5 MiB.');
-  return offerExplanation(await allowedScan(await parseEmail(await readFile(file))),useModel===true,generation);
+  return {assessment:await agentScan(await parseEmail(await readFile(file)))};
 });
 ipcMain.handle('local-explain',(event,code:unknown)=>{
   sender(event);
@@ -345,17 +396,17 @@ if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-ex
   const primary = app.requestSingleInstanceLock();
   if (!primary) app.quit();
   else {
-    app.on('second-instance', show);
+    app.on('second-instance', showCompanion);
     app.whenReady().then(async () => {
       await restorePolicy();
+      await restoreWidgetPosition();
       bridge=serveCompanion(app.getPath('userData'),report=>{
         if(companion&&!companion.isDestroyed()) companion.webContents.send('companion-notice',report);
       });
       screen.on('display-metrics-changed',positionCompanion);
       screen.on('display-removed',positionCompanion);
       showCompanion();
-      if(process.argv.includes('--open')) show();
-      globalShortcut.register('CommandOrControl+Shift+7', show);
+      globalShortcut.register('CommandOrControl+Shift+7', showCompanion);
       try {
         tray = new Tray(nativeImage.createFromPath(join(__dirname,'icon.png')));
         const refreshTooltip=async()=>{
@@ -366,15 +417,15 @@ if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-ex
         const timer=setInterval(()=>void refreshTooltip(),5000);
         timer.unref();
         app.once('will-quit',()=>clearInterval(timer));
-        tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Agent007', click:show},
+        tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Agent007', click:showCompanion},
           {label:'Show or hide companion',click:()=>{
             if(companion?.isVisible()){stopWindowCapture();companion.webContents.send('companion-window-end');companion.hide();}
             else showCompanion();
           }},{label:'Quit', click:() => app.quit()}]));
-        tray.on('click', show);
+        tray.on('click', showCompanion);
       } catch { /* A desktop session may not provide a tray. */ }
     });
-    app.on('activate', show);
+    app.on('activate', showCompanion);
     app.on('window-all-closed', () => { if (!tray) app.quit(); });
     app.on('will-quit', () => {stopWindowCapture();globalShortcut.unregisterAll();bridge?.close();});
   }

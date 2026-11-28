@@ -2,7 +2,7 @@ import { nativeStatusLabels, type DesktopNativeState } from './native-status-lab
 import type { Assessment, Kind, ScanRequest } from '../core/scan';
 import type { Feedback } from '../core/feedback';
 import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, task } from '../ui/render';
-type ScanReply = {assessment:Assessment;local?:string;cloud?:{code:string;destination:string;payload:unknown}};
+type ScanReply = {assessment:Assessment & {kind?:Kind};local?:string;cloud?:{code:string;destination:string;payload:unknown}};
 const api = (window as unknown as {agent007:{
   scan:(request:ScanRequest,model:boolean)=>Promise<ScanReply>;
   explainLocal:(code:string)=>Promise<Assessment['model']>;
@@ -18,13 +18,13 @@ const api = (window as unknown as {agent007:{
   browserSetup:(id:string)=>Promise<string>;platform:string;
 }}).agent007;
 showFeedbackCounts(api.feedbackCounts);
-if(api.platform==='win32') {
+if(['win32','darwin','linux'].includes(api.platform)) {
   byId('desktop-browser-setup').hidden=false;
   byId('install-browser-host').addEventListener('click',()=>void task(byId('install-browser-host'),async()=>{
     byId('browser-setup-status').textContent=await api.browserSetup(byId<HTMLInputElement>('browser-extension-id').value);
   }));
 }
-for (const id of ['paste','original','check-open','model-opt']) byId(id).hidden=false;
+for (const id of ['paste','original','check-open']) byId(id).hidden=false;
 const useModel = () => byId<HTMLInputElement>('model').checked;
 const cloudPanel=byId('cloud-explanation');
 let scanGeneration=0;
@@ -49,7 +49,7 @@ function beginScan(){
 function showScan(reply:ScanReply,generation:number,surface:Kind) {
   if(generation!==scanGeneration) return;
   render(reply.assessment);
-  showScanFeedback(surface,reply.assessment,api.feedback);
+  showScanFeedback(reply.assessment.kind??surface,reply.assessment,api.feedback);
   let cloudApplied=false;
   if(reply.local) {
     const status=document.createElement('p');

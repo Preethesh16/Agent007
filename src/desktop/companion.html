@@ -4,26 +4,17 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Agent007 Companion</title><link rel="stylesheet" href="companion.css"></head>
 <body>
-<section id="panel" aria-label="Agent007 quick check" hidden>
-  <header><strong>Agent007</strong><button type="button" id="settings" class="quiet">Full scanner</button></header>
-  <p id="notice" class="notice" role="status"></p>
+<section id="panel" aria-label="Agent007 quick check">
+  <header><strong>Agent007</strong></header>
   <form id="quick-check">
     <label for="sample" class="sr-only">Link, email or message</label>
-    <textarea id="sample" rows="3" placeholder="Paste or drop a link, email or message"></textarea>
-    <div class="actions"><button id="check" type="submit">Check</button><button id="current" type="button" class="quiet">Current browser page</button></div>
+    <textarea id="sample" rows="3" placeholder="Paste a link, email or message"></textarea>
+    <div class="actions"><button id="check" type="submit">Check</button><button id="add-screenshot" class="quiet" type="button">Add screenshot</button></div>
+    <input id="screenshot" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden>
+    <div id="screenshot-selected" class="attachment" hidden><span id="screenshot-name"></span><button id="remove-screenshot" class="quiet" type="button" aria-label="Remove screenshot">Remove</button></div>
   </form>
-  <p id="result" class="result" role="status" hidden></p>
-  <div class="watch-actions">
-    <button type="button" id="choose-window" class="quiet">Watch an app window</button>
-    <button type="button" id="choose-screen" class="quiet">Watch a screen</button>
-    <select id="window-sources" aria-label="App window to watch" hidden></select>
-    <select id="window-languages" aria-label="Text language" hidden></select>
-    <button type="button" id="start-window" hidden>Start</button>
-    <button type="button" id="stop-window" class="quiet" hidden>Stop window checks</button>
-    <p id="window-status" role="status"></p>
-    <details id="capture-preview" hidden><summary>Live capture preview</summary><video id="capture-video" muted playsinline></video></details>
-  </div>
+  <section id="result" class="result" role="status" hidden></section>
 </section>
-<button type="button" id="mascot" aria-label="Open Agent007" aria-controls="panel" aria-expanded="false"><img src="companion-pet.png" alt=""><span id="indicator" hidden></span><span id="capture-indicator" hidden></span></button>
+<button type="button" id="mascot" aria-label="Drag Agent007; click to close" aria-controls="panel" aria-expanded="true"><img src="agent-character.png" alt="Agent007 character"></button>
 <script src="companion.js"></script>
 </body></html>

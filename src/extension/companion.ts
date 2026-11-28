@@ -125,8 +125,6 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
         connectionError='';
         formDowngradeSupported=message.formDowngrade===true;
         clearInterval(timer);
-        timer=setInterval(()=>void watch(next),3500);
-        void watch(next);
         return;
       }
       if(!connected||message?.type!=='check-page'||typeof message.id!=='string') return;
@@ -171,7 +169,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
   void chrome.alarms.get('agent007-companion').then(alarm=>{
     if(!alarm) return chrome.alarms.create('agent007-companion',{periodInMinutes:.5});
   });
-  void restore().catch(()=>{});
+  void chrome.storage.local.set({chatWatch:false}).then(restore).catch(()=>{});
   return {
     advisoriesChanged:()=>{
       clearChat();
@@ -179,7 +177,7 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
     },
     status:async()=>{
       const state=await chrome.storage.local.get(['desktopCompanion','chatWatch']);
-      return {enabled:state.desktopCompanion===true,connected,chat:state.chatWatch===true,error:connectionError};
+      return {enabled:state.desktopCompanion===true,connected,chat:false,error:connectionError};
     },
     toggle:async(enabled:boolean)=>{
       if(enabled&&!await chrome.permissions.contains({permissions:['nativeMessaging']})) throw new Error('Desktop connection permission is required.');
@@ -187,13 +185,8 @@ export function desktopCompanion(scan:(request:ScanRequest)=>Promise<Assessment>
       if(enabled) connect();else {clearTimeout(retry);connectionError='';disconnect();}
     },
     chat:async(enabled:boolean)=>{
-      if(enabled&&!await chrome.permissions.contains({origins:chatOrigins})) throw new Error('Chat site permission is required.');
-      await chrome.storage.local.set({chatWatch:enabled});
-      if(!enabled) clearChat();
-      else {
-        resetChat();
-        if(port) void watch(port);
-      }
+      await chrome.storage.local.set({chatWatch:false});
+      clearChat();
     },
   };
 }

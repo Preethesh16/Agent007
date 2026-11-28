@@ -6,7 +6,6 @@
   "minimum_chrome_version": "120",
   "permissions": [
     "activeTab",
-    "contextMenus",
     "scripting",
     "storage",
     "alarms",
@@ -16,12 +15,13 @@
     "http://*/*",
     "https://*/*"
   ],
+  "host_permissions": ["http://127.0.0.1/*"],
   "background": {
     "service_worker": "worker.js"
   },
   "action": {
     "default_popup": "index.html",
-    "default_title": "Ask Agent007",
+    "default_title": "Agent007",
     "default_icon": "icon.png"
   },
   "icons": {

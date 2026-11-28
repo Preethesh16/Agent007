@@ -1,6 +1,6 @@
 import { codedAssessment, modelPreview, validateModel } from '../core/model';
 import { addFeedback, readFeedback, readFeedbackCounts } from '../core/feedback';
-import { assess, isScanRequest, MAX_TEXT, parseTarget, type Assessment, type Observation, type ScanRequest } from '../core/scan';
+import { assess, isScanRequest, parseTarget, type Assessment, type Observation, type ScanRequest } from '../core/scan';
 import { activeRules, exactLookup, exactUrlPattern, verifyPolicy, type Policy } from '../core/policy';
 import { capture, webmailHosts } from './capture';
 import { showPageWarning } from './warning';
@@ -8,10 +8,11 @@ import { watchPageForms } from './page-watch';
 import { matchesPage } from './page-identity';
 import { desktopCompanion } from './companion';
 import { chatHost } from './chat-capture';
+import {askAgent} from '../core/agent';
 declare const AGENT007_POLICY_KEY: string;
+declare const AGENT007_OLLAMA_PORT: number;
 const hostScopes=['http://*/*','https://*/*'];
 const alarmName='verified-policy-refresh';
-const mainMenu='agent007';
 const blockPage=chrome.runtime.getURL('blocked.html');
 let rulesQueue=Promise.resolve();
 let warningsQueue=Promise.resolve();
@@ -37,7 +38,8 @@ async function config() {
   let policy: Policy|undefined;
   try { if (stored.signedPolicy) policy=await verifyPolicy(stored.signedPolicy,AGENT007_POLICY_KEY); }
   catch { /* Expired or untrusted storage never activates a policy. */ }
-  const enabled=stored.enabled===true&&await chrome.permissions.contains({origins:hostScopes});
+  // Ask 007 is on demand. Older installations may still have this setting saved.
+  const enabled=false;
   return {enabled,experimentalAdvisories:stored.experimentalAdvisories===true,policy,policyVersion:Number(stored.policyVersion)||0};
 }
 async function updateRules() {
@@ -96,6 +98,24 @@ async function scan(request:unknown) {
   const {policy}=await config();
   return assess(request,u=>exactLookup(policy,u));
 }
+async function agentScan(request:unknown):Promise<Assessment & {kind:ScanRequest['kind'];decisionSource:string}> {
+  if(!isScanRequest(request)) throw new Error('Invalid scan request.');
+  const {policy}=await config();
+  return askAgent(request,url=>exactLookup(policy,url),fetch,AGENT007_OLLAMA_PORT,selectedPageHtml);
+}
+async function selectedPageHtml(url:string) {
+  const id=await activeTab();
+  const selected=await chrome.tabs.get(id);
+  const requested=new URL(url);requested.hash='';
+  const current=new URL(selected.url??'');current.hash='';
+  if(current.href!==requested.href) throw new Error('Open the pasted website in the active tab to inspect its page.');
+  const [capture]=await chrome.scripting.executeScript({target:{tabId:id},
+    func:()=>document.documentElement.outerHTML.slice(0,1_000_000)});
+  const latest=await chrome.tabs.get(id);
+  if(typeof capture?.result!=='string'||latest.url!==selected.url||await activeTab()!==id)
+    throw new Error('The website changed during inspection.');
+  return {url:current.href,html:capture.result};
+}
 async function activeTab() {
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
   if(tab?.id===undefined) throw new Error('Select a browser tab first.');
@@ -108,7 +128,7 @@ async function pageEvidence(tabId:number,mode:'website'|'email') {
   } catch { /* The page might be restricted or no longer open. */ }
   throw new Error(mode==='email'?'Select one open webmail message or highlight its text.':'This browser page could not be inspected.');
 }
-const companion=desktopCompanion(scan,id=>pageEvidence(id,'website'),async()=>(await config()).policy);
+const companion=desktopCompanion(agentScan,id=>pageEvidence(id,'website'),async()=>(await config()).policy);
 
 async function scanActivePage(mode:'website'|'email'){
   const id=await activeTab();
@@ -116,7 +136,7 @@ async function scanActivePage(mode:'website'|'email'){
   if(!url) throw new Error('This browser page could not be inspected.');
   const page=await pageEvidence(id,mode);
   if(mode==='website'&&page.request.url&&page.request.url!==url) throw new Error(pageChanged);
-  const result=await scan(page.request);
+  const result=await agentScan(page.request);
   if(!await matchesPage(id,url,page.documentId)||await activeTab()!==id) throw new Error(pageChanged);
   return result;
 }
@@ -149,7 +169,7 @@ function warnAboutPage(tabId:number,documentId:string,navigation:object,url:stri
   return warningsQueue;
 }
 async function record(tabId:number, request:ScanRequest, background?:{documentId:string;navigation:object}, manual?:PageIdentity) {
-  const result=await scan(request);
+  const result=background?await scan(request):await agentScan(request);
   const publish=serializePageResults(async()=>{
     if(manual&&!await matchesPage(tabId,manual.url,manual.documentId)) throw new Error(pageChanged);
     if(background) {
@@ -217,37 +237,7 @@ async function configureBackground(enabled:boolean) {
   }
   finally {if(!enabled) await serializePageResults(()=>clearBackgroundResults(false));}
 }
-chrome.runtime.onInstalled.addListener(()=>{
-  chrome.contextMenus.removeAll(()=>{
-    chrome.contextMenus.create({id:mainMenu,title:'Ask Agent007',contexts:['link','selection','page']});
-  });
-});
 chrome.runtime.onStartup.addListener(()=>{void refresh().catch(()=>{});});
-chrome.contextMenus.onClicked.addListener((info,tab)=>{
-  if(info.menuItemId!==mainMenu||tab?.id===undefined) return;
-  const id=tab.id;
-  void (async()=>{
-    if(info.linkUrl) await record(id,{kind:'url',url:info.linkUrl,text:info.selectionText?.slice(0,MAX_TEXT),urlText:''});
-    else if(info.selectionText){
-      const url=tab.url;
-      const text=info.selectionText.slice(0,MAX_TEXT);
-      const [page]=url&&!info.frameId&&info.selectionText.length<=MAX_TEXT
-        ?await chrome.scripting.executeScript({target:{tabId:id},func:capture,
-          args:['selection',webmailHosts,{text,url}]}).catch(()=>[]):[];
-      if(url&&page?.result&&page.documentId) await record(id,page.result,undefined,{url,documentId:page.documentId});
-      else {
-        const current=await chrome.tabs.get(id);
-        if(url&&(current.url!==url||current.status==='loading'||current.pendingUrl&&current.pendingUrl!==url)) throw new Error(pageChanged);
-        await record(id,{kind:'message',text,urlText:''});
-      }
-    } else if(tab.url){
-      const page=await pageEvidence(id,'website');
-      if(page.request.url&&page.request.url!==tab.url) throw new Error(pageChanged);
-      await record(id,page.request,undefined,{url:tab.url,documentId:page.documentId});
-    }
-    await chrome.action.openPopup();
-  })().catch(()=>{});
-});
 chrome.runtime.onMessage.addListener((message,sender,send)=>{
   if(sender.id!==chrome.runtime.id) return false;
   if(message?.type==='interception'&&sender.frameId===0&&sender.url?.startsWith(blockPage+'#')){
@@ -266,7 +256,7 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
   if(sender.url!==chrome.runtime.getURL('index.html')) return false;
   void (async()=>{
     switch(message?.type){
-      case 'scan': return scan(message.request);
+      case 'scan': return agentScan(message.request);
       case 'feedback-counts': {
         await feedbackQueue;
         return readFeedbackCounts((await chrome.storage.local.get('pilotFeedback')).pilotFeedback);
@@ -297,7 +287,7 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
           companion:await companion.status()};
       }
       case 'companion': return companion.toggle(message.enabled===true);
-      case 'chat-watch': return companion.chat(message.enabled===true);
+      case 'chat-watch': return companion.chat(false);
       case 'experimental-advisories': {
         const enabled=message.enabled===true;
         await chrome.storage.local.set({experimentalAdvisories:enabled});
@@ -317,11 +307,7 @@ chrome.runtime.onMessage.addListener((message,sender,send)=>{
         if(result&&(expiredResult(result)||result.background&&!(await config()).enabled)) return;
         return result;
       }
-      case 'background': return serializeRules(async()=>{
-        const enabled=message.enabled===true;
-        if(enabled&&!(await chrome.permissions.contains({origins:hostScopes}))) throw new Error('Browser host permission is required.');
-        return {enabled,active:await configureBackground(enabled)};
-      });
+      case 'background': return serializeRules(async()=>({enabled:false,active:await configureBackground(false)}));
       case 'policy': return serializeRules(async()=>{
         const next=await verifyPolicy(message.value,AGENT007_POLICY_KEY);
         if(next.version<=(await config()).policyVersion) throw new Error('Policy version is not newer.');
@@ -356,20 +342,17 @@ async function checkWebsite(id:number,url?:string,sourceDocument?:string){
   });
   await record(id,request,{documentId,navigation});
 }
-chrome.tabs.onUpdated.addListener((id,change,tab)=>{
+chrome.tabs.onUpdated.addListener((id,change)=>{
   if(change.url||change.status==='loading') {
     navigations.delete(id);
     void chrome.storage.session.remove('result:'+id);
     void chrome.action.setBadgeText({tabId:id,text:''});
   }
-  if(change.status==='complete'||change.url&&tab.status==='complete') void checkWebsite(id,tab.url).catch(()=>{});
 });
 chrome.tabs.onRemoved.addListener(id=>{
   navigations.delete(id);
   void chrome.storage.session.remove('result:'+id);
 });
-chrome.tabs.onActivated.addListener(({tabId})=>{
-  void chrome.tabs.get(tabId).then(tab=>checkWebsite(tabId,tab.url)).catch(()=>{});
-});
+// A tab change never starts a check; only explicit Ask 007 actions do.
 void chrome.alarms.get(alarmName).then(alarm=>{if(!alarm) return chrome.alarms.create(alarmName,{periodInMinutes:.5});});
 void refresh().catch(()=>{});

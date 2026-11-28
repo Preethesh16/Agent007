@@ -35,7 +35,10 @@ def project(path, text_only):
     records = {}
     conflicts = set()
     with open(path, newline="", encoding="utf-8-sig") as source:
-        rows = csv.DictReader(source, delimiter=";")
+        header = source.readline()
+        source.seek(0)
+        # SpaPhish v4 used semicolons; the published v5 CSV uses commas.
+        rows = csv.DictReader(source, delimiter="," if header.count(",") > header.count(";") else ";")
         required = {"date", "Label", "subject", "body", "urls", "attachments_count"}
         if not required.issubset(rows.fieldnames or []):
             raise ValueError("Expected the SpaPhish v4 semicolon-delimited CSV.")

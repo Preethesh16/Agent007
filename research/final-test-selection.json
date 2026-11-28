@@ -1,0 +1,19 @@
+{
+  "selection_note": "Predeclared before the final run. Five readable cases per label from the existing SHA-sorted suite, excluding the Chinese SMS and Italian website outside specialist language scope, and two unusually long emails. No outcome-based replacement.",
+  "sms": {
+    "benign": ["00166b12b3182f48", "0018faf4a4a15315", "0038cdf59feb7773", "00394de04c38fa84", "003cb8f9f6090c72"],
+    "suspicious": ["00020743f3e5f2e4", "0003efdb870b3048", "00071e72c2e1dd66", "000755f195abfeb8", "0009413fb750c9e4"]
+  },
+  "email": {
+    "benign": ["0003621b4dc55574", "0004c3af91cb367a", "0006355eca3e5c4a", "000db04950aba7c0", "0016eba78fa76f5d"],
+    "suspicious": ["0014eabec7a7243d", "0022cde57d014dee", "0043f2b419520830", "004abea182aceb07", "00595aa55b4fd07f"]
+  },
+  "url": {
+    "benign": ["0000d211e23fb6f9", "00011b52d08adb89", "0001bd951c631fb7", "0001c0ce97dd57a1", "0001e89e6fd54fe5"],
+    "suspicious": ["00025e2815ca5a25", "0002f1fa8cbb3717", "00030969ad032290", "0004ed7ca6a2661f", "00054b59132ddac7"]
+  },
+  "website": {
+    "benign": ["01d6aa0f05e518e8", "030c80c970ce91f7", "031da1821b15a37c", "0353f511ad6acd8f", "035ad905362b1ed1"],
+    "suspicious": ["00d4d57d21a6f879", "016cb61cabee8b96", "021b3b52a829d207", "02661c70c624f783", "02ecbe1821107d04"]
+  }
+}
