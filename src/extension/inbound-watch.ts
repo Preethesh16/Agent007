@@ -1,4 +1,6 @@
-import { assess, type Assessment } from '../core/scan';
+import {type Assessment} from '../core/scan';
+import {assessArrival} from '../core/inbound-agent';
+declare const AGENT007_OLLAMA_PORT:number;
 
 type Source='outlook'|'sms';
 const alarm='agent007-inbound';
@@ -51,12 +53,17 @@ export function captureUnreadPreviews(source:Source){
 
 export async function inboxNotice(source:Source,text:string):Promise<{verdict:Assessment['verdict'];message:string}>{
   // A preview can truncate or rewrite a URL. Check wording without treating it as an exact destination.
-  const {verdict}=await assess({kind:source==='outlook'?'email':'sms',text,urlText:''});
-  return {verdict,message:verdict==='suspicious'
+  // Both model requests target fixed loopback endpoints. Limit time spent on each fetch in Chrome.
+  const fetcher:typeof fetch=(url,init)=>fetch(url,{...init,
+    signal:AbortSignal.any([AbortSignal.timeout(25_000),...(init?.signal?[init.signal]:[])])});
+  const {assessment:{verdict},usedModel}=await assessArrival(source==='outlook'?'email':'sms',text,
+    {enableModel:source==='outlook',fetcher,port:AGENT007_OLLAMA_PORT});
+  const message=verdict==='suspicious'
     ?'The preview contains possible scam wording. Verify independently before acting.'
     :verdict==='no_clear_indicators'
     ?'No clear scam indicators in the available preview.'
-    :'There was too little evidence in this preview.'};
+    :'There was too little evidence in this preview.';
+  return {verdict,message:usedModel?'Qwen + Project-Bastion. '+message:message};
 }
 
 export function inboundWatch(){
@@ -81,7 +88,7 @@ export function inboundWatch(){
         const key=source+':'+tab.id;
         const previous=seen[key];
         if(previous) updates[key]=previous;
-        if(tab.status!=='complete'||!tab.url) continue;
+        if(!tab.url||tab.pendingUrl&&tab.pendingUrl!==tab.url) continue;
         const [capture]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:captureUnreadPreviews,args:[source]}).catch(()=>[]);
         if(!capture?.documentId||capture.result?.url!==tab.url) continue;
         const signatures=await Promise.all(capture.result.previews.map(async ({id,text})=>{
@@ -89,7 +96,7 @@ export function inboundWatch(){
           return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
         }));
         const current=await chrome.tabs.get(tab.id).catch(()=>undefined);
-        if(current?.url!==tab.url||current.status!=='complete'||!await allowed(source)) continue;
+        if(current?.url!==tab.url||current.pendingUrl&&current.pendingUrl!==tab.url||!await allowed(source)) continue;
         const [identity]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>location.href}).catch(()=>[]);
         if(identity?.documentId!==capture.documentId||identity.result!==tab.url) continue;
         updates[key]=[...new Set([...(previous??[]),...signatures])].slice(-200);
@@ -99,6 +106,7 @@ export function inboundWatch(){
           if(emitted.has(signature)) continue;
           emitted.add(signature);
           const result=await inboxNotice(source,capture.result.previews[index].text);
+          if(!(await read())[source]||!await allowed(source)) continue;
           await chrome.notifications.create('agent007:'+source+':'+signature,{
             type:'basic',iconUrl:'icon.png',title:source==='outlook'?'Agent007 · Outlook email':'Agent007 · SMS',
             message:result.message,

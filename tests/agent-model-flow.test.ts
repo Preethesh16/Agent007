@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {askAgent} from '../src/core/agent';
+import {assessArrival} from '../src/core/inbound-agent';
 import {isScanRequest} from '../src/core/scan';
 import {screenshotEvidence} from '../src/core/specialists';
 import {availableVerificationTools} from '../src/core/tools';
@@ -70,4 +71,43 @@ test('the on-demand flow validates a verdict against the selected email speciali
   assert.equal(result.decisionSource,'qwen');
   assert.equal(result.verdict,'suspicious');
   assert.deepEqual(result.model?.evidenceIds,['E1']);
+});
+
+test('Outlook previews use only the local email specialist and return the model verdict',async()=>{
+  const calls:string[]=[];
+  const fetcher:typeof fetch=async(url,init)=>{
+    const request=new URL(String(url));
+    assert.equal(request.hostname,'127.0.0.1');
+    calls.push(request.pathname);
+    const body=JSON.parse(String(init?.body));
+    if(request.pathname==='/score'){
+      assert.equal(body.kind,'email');
+      return Response.json({model:'Project-Bastion fixture',label:'phishing'});
+    }
+    if(body.format.properties.tool) assert.deepEqual(body.format.properties.tool.enum,['verify_email']);
+    const content=body.format.properties.tool?{tool:'verify_email'}:{
+      verdict:'suspicious',action:'verify_independently',evidenceIds:['E1']};
+    return Response.json({message:{content:JSON.stringify(content)}});
+  };
+  const result=await assessArrival('email','Please reply with your bank password.',{enableModel:true,fetcher});
+  assert.deepEqual(calls,['/api/chat','/score','/api/chat']);
+  assert.equal(result.assessment.verdict,'suspicious');
+  assert.equal(result.usedModel,true);
+});
+
+test('a Discord excerpt uses bundled classifier evidence and can fall back without Ollama',async()=>{
+  const excerpt='Urgent: please share your bank OTP now. Please verify your account immediately.';
+  const fetcher:typeof fetch=async(url,init)=>{
+    assert.equal(new URL(String(url)).pathname,'/api/chat');
+    const body=JSON.parse(String(init?.body));
+    if(!body.format.properties.tool) assert.match(body.messages.at(-1).content,/sms_text_model/);
+    const content=body.format.properties.tool?{tool:'verify_sms'}:{
+      verdict:'suspicious',action:'verify_independently',evidenceIds:['E1']};
+    return Response.json({message:{content:JSON.stringify(content)}});
+  };
+  const result=await assessArrival('sms',excerpt,{enableModel:true,fetcher});
+  assert.equal(result.usedModel,true);
+  const fallback=await assessArrival('sms',excerpt,{enableModel:true,fetcher:async()=>{throw new Error('offline');}});
+  assert.equal(fallback.usedModel,false);
+  assert.equal(fallback.assessment.verdict,'suspicious');
 });

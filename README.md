@@ -31,7 +31,9 @@ Agent007 opens as a small raccoon in the lower-right corner on X11. Click it to 
 
 ### Local specialist models for manual desktop checks
 
-With Ollama running on loopback, pull `qwen3:4b-instruct` and `hf.co/ganmoor-ai-labs/sms-shield:Q4_K_M`. Run `npm run setup:specialists` for the email and URL assets and `npm run setup:website-model` for explicit website checks. Then run `npm run start:agent`. Qwen routes a manual check to a specialist and evaluates its evidence. A verified signed match takes precedence. The scanner falls back to its built-in checks if a model is unavailable. Automatic inbox, Discord and browser checks continue to use the existing local detectors.
+With Ollama running on loopback, pull `qwen3:4b-instruct` and `hf.co/ganmoor-ai-labs/sms-shield:Q4_K_M`. Run `npm run setup:specialists` for the email and URL assets and `npm run setup:website-model` for explicit website checks. Then run `npm run start:agent`. Qwen routes a manual check to a specialist and evaluates its evidence. A verified signed match takes precedence. The scanner falls back to its built-in checks if a model is unavailable.
+
+The enabled Outlook watcher can use local Qwen and Project-Bastion on new unread previews. In agent mode, the Discord window watcher can use Qwen to review evidence from the bundled SMS classifier and local rules for newly visible text. Alerts indicate when Qwen contributed. Both watchers fall back to the built-in checks when model services or evidence are unavailable.
 
 ### Automatic inbox previews and address checks
 

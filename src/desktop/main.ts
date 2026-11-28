@@ -8,6 +8,7 @@ import { localWebRisk } from '../core/reputation';
 import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
 import { activeReputationMatch, assess, isScanRequest, parseTarget, previewScanText, type Assessment } from '../core/scan';
 import {askAgent} from '../core/agent';
+import {assessArrival} from '../core/inbound-agent';
 import {fetchWebsitePage} from './website-fetch';
 import { nativeStatusLabels } from './native-status-labels';
 import { nativeStatusPath, readNativeStatus } from './native-status';
@@ -30,7 +31,8 @@ let bridge:ReturnType<typeof serveCompanion>|undefined;
 let expanded=false;
 let captureOptions:{sources:Electron.DesktopCapturerSource[];languages:WindowLanguage[];until:number}|undefined;
 let captureTarget:{source:Electron.DesktopCapturerSource;language:WindowLanguage}|undefined;
-let captureSession:{cancel:AbortController;language:WindowLanguage;discord:boolean;seen?:Set<string>}|undefined;
+let captureSession:{cancel:AbortController;language:WindowLanguage;discord:boolean;seen?:Set<string>;
+  checks?:Promise<void>;queued?:number}|undefined;
 let ocrBusy=false;
 let policy: Policy | undefined;
 let policyVersion = 0;
@@ -240,13 +242,20 @@ ipcMain.handle('companion-window-frame',async(event,pixels:unknown)=>{
       const previous=active.seen;
       const added=lines.filter(line=>!previous?.has(line));
       active.seen=new Set([...(previous??[]),...added].slice(-250));
-      if(previous&&added.length&&Notification.isSupported()){
-        const fresh=await assess({kind:'sms',text:added.join('\n')},url=>exactLookup(policy,url));
-        if(active!==captureSession) return;
-        if(fresh.verdict==='suspicious'||fresh.verdict==='verified_threat'){
+      const excerpt=added.join('\n');
+      if(previous&&excerpt.length>=24&&Notification.isSupported()&&(active.queued??0)<4){
+        active.queued=(active.queued??0)+1;
+        active.checks=(active.checks??Promise.resolve()).then(async()=>{
+          if(active!==captureSession) return;
+          const {assessment,usedModel}=await assessArrival('sms',excerpt,{
+            enableModel:process.env.AGENT007_ENABLE_AGENT==='1',
+            port:Number(process.env.AGENT007_OLLAMA_PORT??11434),lookup:url=>exactLookup(policy,url),
+          });
+          if(active!==captureSession||!['suspicious','verified_threat'].includes(assessment.verdict)) return;
           new Notification({title:'Agent007 · Discord window',
-            body:'New visible text contains a possible scam signal. Verify independently before acting.'}).show();
-        }
+            body:(usedModel?'Qwen + local message classifier. ':'')+
+              'New visible text contains a possible scam signal. Verify independently before acting.'}).show();
+        }).catch(()=>{}).finally(()=>{active.queued=(active.queued??1)-1;});
       }
     }
     return {report:result?companionNotice(result,'window'):null,characters:text.length,checkedAt:Date.now()};
