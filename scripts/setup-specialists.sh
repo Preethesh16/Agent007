@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p work/models/email work/model-sources work/pip-cache
 if [ ! -x work/venv/bin/python ]; then "${AGENT007_PYTHON:-python3}" -m venv work/venv; fi
+# Newer Linux C++ toolchains no longer include fixed-width integer types indirectly.
+if [ "$(uname -s)" = Linux ]; then export CXXFLAGS="${CXXFLAGS:-} -include cstdint"; fi
 PIP_CACHE_DIR="$PWD/work/pip-cache" work/venv/bin/python -m pip install onnxruntime tokenizers numpy fasttext-wheel
 if [ ! -d work/model-sources/PhishScout/.git ]; then
   git clone https://github.com/instax-dutta/PhishScout.git work/model-sources/PhishScout

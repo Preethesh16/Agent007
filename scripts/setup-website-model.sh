@@ -6,8 +6,13 @@ if [ ! -x work/venv/bin/python ]; then
   exit 1
 fi
 mkdir -p work/model-sources work/models/website/mobilebert work/pip-cache
+if [ "$(uname -s)" = Linux ]; then
+  work/venv/bin/python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0'
+else
+  PIP_CACHE_DIR="$PWD/work/pip-cache" work/venv/bin/python -m pip install 'torch==2.15.0'
+fi
 PIP_CACHE_DIR="$PWD/work/pip-cache" work/venv/bin/python -m pip install \
-  'torch==2.15.0' 'transformers==4.57.6' 'safetensors>=0.4' \
+  'transformers==4.57.6' 'safetensors>=0.4' \
   'beautifulsoup4>=4.12' 'Pillow>=10'
 if [ ! -d work/model-sources/Wegis_model/.git ]; then
   git clone https://github.com/bnbong/Wegis_model.git work/model-sources/Wegis_model
