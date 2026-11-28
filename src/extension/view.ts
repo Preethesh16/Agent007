@@ -1,7 +1,7 @@
 import { modelPreview } from '../core/model';
 import type { Assessment, Kind } from '../core/scan';
 import { byId, content, hideScanFeedback, kind, render, showFeedbackCounts, showScanFeedback, status, task } from '../ui/render';
-import { inboundOrigins } from './inbound-watch';
+import { inboundOrigins } from './inbound-origins';
 import { chatOrigins } from './chat-capture';
 type State={enabled:boolean;experimentalAdvisories:boolean;policy:boolean;active:number;inbound?:Partial<Record<'outlook'|'sms',boolean>>;companion:{enabled:boolean;connected:boolean;chat:boolean;error?:string}};
 let scanGeneration=0;

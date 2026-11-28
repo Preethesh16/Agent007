@@ -209,6 +209,12 @@ try {
         const {inboundSeen}=await chrome.storage.session.get('inboundSeen');
         return Object.entries(inboundSeen??{}).some(([key,values])=>key.startsWith(source+':')&&values.length===2);
       },source,{timeout:6000});
+      await worker.evaluate(async source=>{
+        for(let attempt=0;attempt<40;attempt++){
+          if(globalThis.agent007Notifications.some(entry=>entry.id.startsWith('agent007:'+source+':'))) return;
+          await new Promise(done=>setTimeout(done,50));
+        }
+      },source);
       const [notice]=await notices();
       assert.ok(notice,`Missing notification for ${source} after ingesting a new preview`);
       assert.match(notice.options.message,/possible scam/);

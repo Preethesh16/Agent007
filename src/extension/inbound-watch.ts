@@ -1,13 +1,10 @@
 import {type Assessment} from '../core/scan';
 import {assessArrival} from '../core/inbound-agent';
+import {inboundOrigins} from './inbound-origins';
 declare const AGENT007_OLLAMA_PORT:number;
 
 type Source='outlook'|'sms';
 const alarm='agent007-inbound';
-export const inboundOrigins={
-  outlook:['https://outlook.office.com/*','https://outlook.office365.com/*','https://outlook.live.com/*','https://outlook.cloud.microsoft/*'],
-  sms:['https://messages.google.com/*'],
-};
 const storageKey='inboundWatch';
 const sessionKey='inboundSeen';
 
