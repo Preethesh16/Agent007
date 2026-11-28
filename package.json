@@ -7,6 +7,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
+    "start:agent": "npm run build && node scripts/run-with-specialists.mjs",
+    "setup:specialists": "bash scripts/setup-specialists.sh",
+    "setup:website-model": "bash scripts/setup-website-model.sh",
     "setup:chrome": "node scripts/setup-windows-browser.mjs",
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",

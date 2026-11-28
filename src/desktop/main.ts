@@ -7,6 +7,8 @@ import { cloudEndpoint, explainInCloud, explainLocally, modelPreview } from '../
 import { localWebRisk } from '../core/reputation';
 import { exactLookup, verifyPolicy, type Policy } from '../core/policy';
 import { activeReputationMatch, assess, isScanRequest, parseTarget, previewScanText, type Assessment } from '../core/scan';
+import {askAgent} from '../core/agent';
+import {fetchWebsitePage} from './website-fetch';
 import { nativeStatusLabels } from './native-status-labels';
 import { nativeStatusPath, readNativeStatus } from './native-status';
 import { showInboundDemo } from './inbound-demo';
@@ -89,6 +91,17 @@ function takeExplanation(code:unknown,target:ExplanationTarget) {
 function allowedScan(request:unknown) {
   if(!isScanRequest(request)) throw new Error('Invalid scan request.');
   return assess(request,policyLookup);
+}
+
+async function manualScan(request:unknown) {
+  if(!isScanRequest(request)) throw new Error('Invalid scan request.');
+  const local=await allowedScan(request);
+  if(process.env.AGENT007_ENABLE_AGENT!=='1'||local.verdict==='verified_threat') return local;
+  const agent=await askAgent(request,policyLookup,fetch,
+    Number(process.env.AGENT007_OLLAMA_PORT??11434),fetchWebsitePage);
+  return agent.decisionSource==='qwen'?agent:{
+    ...local,coverage:{...local.coverage,model:agent.coverage.model??'unavailable'},
+  };
 }
 
 const policyFile = () => join(app.getPath('userData'),'signed-policy.json');
@@ -177,11 +190,11 @@ ipcMain.handle('companion-toggle',(event,open:unknown)=>{
   companionSender(event);expanded=open===true;positionCompanion();
 });
 ipcMain.handle('companion-settings',event=>{companionSender(event);show();});
-ipcMain.handle('companion-scan',(event,request:unknown)=>{companionSender(event);return allowedScan(request);});
+ipcMain.handle('companion-scan',(event,request:unknown)=>{companionSender(event);return manualScan(request);});
 ipcMain.handle('companion-email',async(event,bytes:unknown)=>{
   companionSender(event);
   if(!(bytes instanceof ArrayBuffer)||bytes.byteLength>MAX_MIME) throw new Error('Choose an original .eml under 5 MiB.');
-  return allowedScan(await parseEmail(new Uint8Array(bytes)));
+  return manualScan(await parseEmail(new Uint8Array(bytes)));
 });
 ipcMain.handle('companion-current',event=>{companionSender(event);return bridge?.current();});
 ipcMain.handle('browser-setup',async(event,id:unknown)=>{
@@ -244,7 +257,7 @@ ipcMain.handle('scan', (event, request: unknown, model: unknown) => {
   sender(event);
   invalidateOpen();
   const generation=beginExplanationScan();
-  return allowedScan(request).then(assessment=>offerExplanation(assessment,model===true,generation));
+  return manualScan(request).then(assessment=>offerExplanation(assessment,model===true,generation));
 });
 ipcMain.handle('paste', async event => {
   sender(event);
@@ -260,7 +273,7 @@ ipcMain.handle('email', async (event, useModel: unknown) => {
   if (result.canceled) return null;
   const file = result.filePaths[0];
   if (!file.toLowerCase().endsWith('.eml') || (await stat(file)).size > MAX_MIME) throw new Error('Choose an original .eml under 5 MiB.');
-  return offerExplanation(await allowedScan(await parseEmail(await readFile(file))),useModel===true,generation);
+  return offerExplanation(await manualScan(await parseEmail(await readFile(file))),useModel===true,generation);
 });
 ipcMain.handle('local-explain',(event,code:unknown)=>{
   sender(event);

@@ -29,6 +29,10 @@ npm start
 
 Agent007 opens as a small raccoon in the lower-right corner on X11. Click it to check a pasted or dropped link, message, email text, or original `.eml` file. **Full scanner** opens the detailed controls, including optional model explanations, signed policy and **Check and open**. That action requires confirmation and suppresses opening for an exact verified match. On a Linux Wayland desktop with XWayland available, launch with `--ozone-platform=x11` for the floating-window path. The compositor controls stacking and workspace visibility. [Electron window behavior](https://www.electronjs.org/docs/latest/api/browser-window)
 
+### Local specialist models for manual desktop checks
+
+With Ollama running on loopback, pull `qwen3:4b-instruct` and `hf.co/ganmoor-ai-labs/sms-shield:Q4_K_M`. Run `npm run setup:specialists` for the email and URL assets and `npm run setup:website-model` for explicit website checks. Then run `npm run start:agent`. Qwen routes a manual check to a specialist and evaluates its evidence. A verified signed match takes precedence. The scanner falls back to its built-in checks if a model is unavailable. Automatic inbox, Discord and browser checks continue to use the existing local detectors.
+
 ### Automatic inbox previews and address checks
 
 For a phone-free desktop demonstration, run `npm run demo:inbound`, or pass `--inbound-demo` to the packaged launcher. This opens **Demo Messenger** and its simulated email inbox beside the Agent007 companion. Use a **Deliver** button to simulate a sender. Agent007 checks each arrival automatically, updates its companion notice, and sends a system notification when supported. The demo uses local fixtures and no account.
