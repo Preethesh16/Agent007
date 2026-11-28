@@ -21,7 +21,7 @@ await Promise.all([
   build({...common,entryPoints:['src/extension/review.ts'],outfile:'dist/extension/review.js',platform:'browser'}),
   build({...common,entryPoints:['src/extension/blocked.ts'],outfile:'dist/extension/blocked.js',platform:'browser'}),
   ...['desktop','extension'].flatMap(dir=>['index.html','style.css'].map(file=>cp('src/ui/'+file,'dist/'+dir+'/'+file))),
-  ...['companion.html','companion.css','companion-pet.png','messenger-demo.html'].map(file=>cp('src/desktop/'+file,'dist/desktop/'+file)),
+  ...['companion.html','companion.css','agent-character.png','messenger-demo.html'].map(file=>cp('src/desktop/'+file,'dist/desktop/'+file)),
   cp('native/linux/agent007-nftables.service','dist/native/agent007-nftables.service'),
   cp('src/extension/manifest.json','dist/extension/manifest.json'),
   cp('src/extension/blocked.html','dist/extension/blocked.html'),

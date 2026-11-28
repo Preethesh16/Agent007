@@ -10,9 +10,11 @@
   <form id="quick-check">
     <label for="sample" class="sr-only">Link, email or message</label>
     <textarea id="sample" rows="3" placeholder="Paste or drop a link, email or message"></textarea>
-    <div class="actions"><button id="check" type="submit">Check</button><button id="current" type="button" class="quiet">Current browser page</button></div>
+    <div class="actions"><button id="check" type="submit">Check</button><button id="add-screenshot" class="quiet" type="button">Add screenshot</button><button id="current" type="button" class="quiet">Current browser page</button></div>
+    <input id="screenshot" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden>
+    <div id="screenshot-selected" class="attachment" hidden><span id="screenshot-name"></span><button id="remove-screenshot" class="quiet" type="button" aria-label="Remove screenshot">Remove</button></div>
   </form>
-  <p id="result" class="result" role="status" hidden></p>
+  <section id="result" class="result" role="status" hidden></section>
   <div class="watch-actions">
     <button type="button" id="choose-window" class="quiet">Watch an app window</button>
     <button type="button" id="choose-screen" class="quiet">Watch a screen</button>
@@ -24,6 +26,6 @@
     <details id="capture-preview" hidden><summary>Live capture preview</summary><video id="capture-video" muted playsinline></video></details>
   </div>
 </section>
-<button type="button" id="mascot" aria-label="Open Agent007" aria-controls="panel" aria-expanded="false"><img src="companion-pet.png" alt=""><span id="indicator" hidden></span><span id="capture-indicator" hidden></span></button>
+<button type="button" id="mascot" aria-label="Open Agent007" aria-controls="panel" aria-expanded="false"><img src="agent-character.png" alt=""><span id="indicator" hidden></span><span id="capture-indicator" hidden></span></button>
 <script src="companion.js"></script>
 </body></html>

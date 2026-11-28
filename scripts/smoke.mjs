@@ -1068,6 +1068,7 @@ try {
       AGENT007_WEB_RISK_PORT:String(server.address().port)}});
     pet=await electron.firstWindow();
     await pet.getByRole('button',{name:'Open Agent007'}).waitFor();
+    assert.equal(await pet.locator('#mascot img').getAttribute('src'),'agent-character.png');
     await pet.getByRole('button',{name:'Open Agent007'}).click();
     await pet.locator('#panel').waitFor({state:'visible'});
     // Windows shell z-order can override topmost; test the visible, usable companion there.
@@ -1095,7 +1096,7 @@ try {
     console.log('Demo Messenger smoke passed: automatic arrival checks and desktop companion alerts.');
     await pet.getByRole('textbox',{name:'Link, email or message'}).fill('Urgent: please share your bank OTP now.');
     await pet.getByRole('button',{name:'Check',exact:true}).click();
-    await pet.locator('#result').filter({hasText:/Suspicious/}).waitFor();
+    await pet.locator('#result').filter({hasText:/This looks suspicious/}).waitFor();
     await pet.getByRole('textbox',{name:'Link, email or message'}).fill(
       'A card purchase was reported. If this was not you, call this number: +1 202 555 0144.');
     await pet.getByRole('button',{name:'Check',exact:true}).click();

@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld('agent007', {
 });
 contextBridge.exposeInMainWorld('companion',{
   toggle:(open:boolean)=>ipcRenderer.invoke('companion-toggle',open),
+  dragStart:(x:number,y:number)=>ipcRenderer.invoke('companion-drag-start',x,y),
+  dragMove:(x:number,y:number)=>ipcRenderer.invoke('companion-drag-move',x,y),
+  dragEnd:()=>ipcRenderer.invoke('companion-drag-end'),
   settings:()=>ipcRenderer.invoke('companion-settings'),
   scan:(request:unknown)=>ipcRenderer.invoke('companion-scan',request),
   email:(bytes:ArrayBuffer)=>ipcRenderer.invoke('companion-email',bytes),

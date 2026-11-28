@@ -29,6 +29,9 @@ let tray: Tray | undefined;
 let companion:BrowserWindow|undefined;
 let bridge:ReturnType<typeof serveCompanion>|undefined;
 let expanded=false;
+let widgetAnchor:{x:number;y:number}|undefined;
+let widgetDrag:{screenX:number;screenY:number;windowX:number;windowY:number}|undefined;
+let widgetSaveTimer:NodeJS.Timeout|undefined;
 let captureOptions:{sources:Electron.DesktopCapturerSource[];languages:WindowLanguage[];until:number}|undefined;
 let captureTarget:{source:Electron.DesktopCapturerSource;language:WindowLanguage}|undefined;
 let captureSession:{cancel:AbortController;language:WindowLanguage;discord:boolean;seen?:Set<string>;
@@ -98,12 +101,14 @@ function allowedScan(request:unknown) {
 async function manualScan(request:unknown) {
   if(!isScanRequest(request)) throw new Error('Invalid scan request.');
   const local=await allowedScan(request);
-  if(process.env.AGENT007_ENABLE_AGENT!=='1'||local.verdict==='verified_threat') return local;
+  if(local.verdict==='verified_threat') return local;
+  const fallback=(model:Assessment['coverage'][string]='unavailable'):Assessment=>request.screenshot?{
+    verdict:'unable_to_assess',action:'review_coverage',evidence:[],coverage:{model},
+  }:{...local,coverage:{...local.coverage,model}};
+  if(process.env.AGENT007_ENABLE_AGENT!=='1') return request.screenshot?fallback():local;
   const agent=await askAgent(request,policyLookup,fetch,
     Number(process.env.AGENT007_OLLAMA_PORT??11434),fetchWebsitePage);
-  return agent.decisionSource==='qwen'?agent:{
-    ...local,coverage:{...local.coverage,model:agent.coverage.model??'unavailable'},
-  };
+  return agent.decisionSource==='qwen'?agent:fallback(agent.coverage.model);
 }
 
 const policyFile = () => join(app.getPath('userData'),'signed-policy.json');
@@ -150,10 +155,28 @@ function sender(event: Electron.IpcMainInvokeEvent) {
 }
 function positionCompanion() {
   if(!companion||companion.isDestroyed()) return;
-  const {x,y,width,height}=screen.getDisplayMatching(companion.getBounds()).workArea;
-  const w=Math.min(width,expanded?370:76);
-  const h=Math.min(height,expanded?380:76);
-  companion.setBounds({x:x+Math.max(0,width-w-16),y:y+Math.max(0,height-h-14),width:w,height:h});
+  const display=widgetAnchor?screen.getDisplayNearestPoint(widgetAnchor):screen.getPrimaryDisplay();
+  const {x,y,width,height}=display.workArea;
+  const w=Math.min(width,expanded?370:130);
+  const h=Math.min(height,expanded?540:150);
+  const anchor=widgetAnchor??{x:x+width-16,y:y+height-16};
+  const left=Math.max(x,Math.min(Math.round(anchor.x-w),x+width-w));
+  const top=Math.max(y,Math.min(Math.round(anchor.y-h),y+height-h));
+  companion.setBounds({x:left,y:top,width:w,height:h});
+  widgetAnchor={x:left+w,y:top+h};
+}
+const widgetPositionFile=()=>join(app.getPath('userData'),'widget-position.json');
+function saveWidgetPosition(){
+  if(widgetSaveTimer) clearTimeout(widgetSaveTimer);
+  widgetSaveTimer=setTimeout(()=>{
+    if(widgetAnchor) void writeFile(widgetPositionFile(),JSON.stringify(widgetAnchor)).catch(()=>{});
+  },250);
+}
+async function restoreWidgetPosition(){
+  try {
+    const value=JSON.parse(await readFile(widgetPositionFile(),'utf8'));
+    if(Number.isFinite(value.x)&&Number.isFinite(value.y)) widgetAnchor={x:value.x,y:value.y};
+  } catch {/* Start at the screen corner until a position is saved. */}
 }
 function showCompanion() {
   const show=(target:BrowserWindow)=>{
@@ -164,7 +187,7 @@ function showCompanion() {
   if(companion&&!companion.isDestroyed()){show(companion);return;}
   expanded=false;
   const area=screen.getPrimaryDisplay().workArea;
-  companion=new BrowserWindow({x:area.x+area.width-92,y:area.y+area.height-90,width:76,height:76,
+  companion=new BrowserWindow({x:area.x+area.width-146,y:area.y+area.height-166,width:130,height:150,
     title:'Agent007 Companion',show:false,frame:false,transparent:true,resizable:false,skipTaskbar:process.platform!=='win32',
     alwaysOnTop:true,hasShadow:false,webPreferences:{preload:join(__dirname,'preload.cjs'),partition:'agent007-companion',contextIsolation:true,sandbox:true,nodeIntegration:false}});
   companion.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -190,6 +213,28 @@ function companionSender(event:Electron.IpcMainInvokeEvent){
 }
 ipcMain.handle('companion-toggle',(event,open:unknown)=>{
   companionSender(event);expanded=open===true;positionCompanion();
+});
+ipcMain.handle('companion-drag-start',(event,x:unknown,y:unknown)=>{
+  companionSender(event);
+  if(typeof x!=='number'||typeof y!=='number'||!Number.isFinite(x)||!Number.isFinite(y)) return;
+  const bounds=companion!.getBounds();
+  widgetDrag={screenX:x,screenY:y,windowX:bounds.x,windowY:bounds.y};
+});
+ipcMain.handle('companion-drag-move',(event,x:unknown,y:unknown)=>{
+  companionSender(event);
+  if(!widgetDrag||typeof x!=='number'||typeof y!=='number'||!Number.isFinite(x)||!Number.isFinite(y)) return;
+  const w=companion!.getBounds().width,h=companion!.getBounds().height;
+  const left=widgetDrag.windowX+x-widgetDrag.screenX;
+  const top=widgetDrag.windowY+y-widgetDrag.screenY;
+  const area=screen.getDisplayNearestPoint({x:Math.round(left+w/2),y:Math.round(top+h/2)}).workArea;
+  const clampedX=Math.max(area.x,Math.min(Math.round(left),area.x+area.width-w));
+  const clampedY=Math.max(area.y,Math.min(Math.round(top),area.y+area.height-h));
+  companion!.setPosition(clampedX,clampedY);
+  widgetAnchor={x:clampedX+w,y:clampedY+h};
+  saveWidgetPosition();
+});
+ipcMain.handle('companion-drag-end',event=>{
+  companionSender(event);widgetDrag=undefined;
 });
 ipcMain.handle('companion-settings',event=>{companionSender(event);show();});
 ipcMain.handle('companion-scan',(event,request:unknown)=>{companionSender(event);return manualScan(request);});
@@ -391,6 +436,7 @@ if (process.argv.includes('--native-host') || process.argv.some(arg=>/^chrome-ex
       });
       screen.on('display-metrics-changed',positionCompanion);
       screen.on('display-removed',positionCompanion);
+      await restoreWidgetPosition();
       showCompanion();
       if(process.argv.includes('--inbound-demo')) showInboundDemo(report=>{
         if(companion&&!companion.isDestroyed()) companion.webContents.send('companion-notice',report);
